@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,8 +38,6 @@ data class QqGiftUiState(
     /** 正在打领取接口。 */
     val claiming: Boolean = false,
     val error: String? = null,
-    /** 领取后的结果提示，显示完由 UI 调 [QqGiftViewModel.consumeNotice] 清掉。 */
-    val notice: String? = null,
     /**
      * 已保存的凭证原文，弹层里回显用。
      *
@@ -46,6 +45,14 @@ data class QqGiftUiState(
      * 走 suspend 的话第一帧是空的，用户会以为凭证丢了。
      */
     val credentialRaw: String = "",
+    /**
+     * 弹层右上角菜单里「打开 Reqable」要启动的深度链接。
+     *
+     * 空串 = 还没设过。它和凭证无关（设备级），所以 `bound` 为假时照样保留。
+     */
+    val deepLinkReqable: String = "",
+    /** 同上，「打开 QQ游戏中心」那条。 */
+    val deepLinkGameCenter: String = "",
 )
 
 /**
@@ -71,12 +78,24 @@ class QqGiftViewModel(
      * 等 `restore()` 协程跑完才跳成真实数字 —— 明明缓存是好的，却闪一下"没绑"。
      */
     credentialSeed: String? = null,
+    /**
+     * 冷启动同步读到的两条深度链接。理由同 [credentialSeed]：弹层右上角那颗菜单
+     * 第一帧就该能判"设没设过"，走 suspend 会先闪一次"还没设定"。
+     */
+    reqableLinkSeed: String? = null,
+    gameCenterLinkSeed: String? = null,
 ) {
     private val repository = QqGiftRepository(api, store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val celebrationBus = SignInCelebrationBus()
+
+    /** 这一轮真的领到了才发一条，概览页统一弹 Snackbar。 */
+    val celebrations: Flow<SignInCelebration> = celebrationBus.events
+
     private val seeded = cachedSeed?.let { QqGiftCacheCodec.decode(it) }?.toStatus()
     private val seededBound = !credentialSeed.isNullOrBlank()
+    private val seededLinks = reqableLinkSeed.orEmpty() to gameCenterLinkSeed.orEmpty()
 
     private val _state = MutableStateFlow(
         seeded?.let {
@@ -86,19 +105,37 @@ class QqGiftViewModel(
                 bound = seededBound,
                 available = true,
                 credentialRaw = credentialSeed.orEmpty(),
+                deepLinkReqable = seededLinks.first,
+                deepLinkGameCenter = seededLinks.second,
             )
-        } ?: QqGiftUiState(bound = seededBound, credentialRaw = credentialSeed.orEmpty()),
+        } ?: QqGiftUiState(
+            bound = seededBound,
+            credentialRaw = credentialSeed.orEmpty(),
+            deepLinkReqable = seededLinks.first,
+            deepLinkGameCenter = seededLinks.second,
+        ),
     )
     val state: StateFlow<QqGiftUiState> = _state.asStateFlow()
 
     /** 同步那一路没读到时的兜底。仍然要排在首刷之前。 */
     suspend fun restore() {
-        if (seeded != null && _state.value.bound) return
+        // 深度链接是设备级设置，和凭证/缓存都没关系：不管走哪条分支都要读出来，
+        // 否则冷启动后弹层里的菜单会以为"还没设定"。
+        val links = readDeepLinks()
+        if (seeded != null && _state.value.bound) {
+            _state.value = _state.value.copy(
+                deepLinkReqable = links.first,
+                deepLinkGameCenter = links.second,
+            )
+            return
+        }
         val credential = repository.readCredential()
         if (seeded != null) {
             _state.value = _state.value.copy(
                 bound = credential != null,
                 credentialRaw = credential?.raw.orEmpty(),
+                deepLinkReqable = links.first,
+                deepLinkGameCenter = links.second,
             )
             return
         }
@@ -108,7 +145,29 @@ class QqGiftViewModel(
             bound = credential != null,
             available = cache != null,
             credentialRaw = credential?.raw.orEmpty(),
+            deepLinkReqable = links.first,
+            deepLinkGameCenter = links.second,
         )
+    }
+
+    /**
+     * 保存两条深度链接。空串表示"清掉这一项"，打开时只提示去设定。
+     *
+     * 写失败也不抛：这两条只是快捷方式，丢了顶多再填一次，不该在弹层里炸红字。
+     */
+    suspend fun saveDeepLinks(reqable: String, gameCenter: String) {
+        val r = reqable.trim()
+        val g = gameCenter.trim()
+        runCatching { store.write(StoreKey.QQ_DEEPLINK_REQABLE, r) }
+        runCatching { store.write(StoreKey.QQ_DEEPLINK_GAME_CENTER, g) }
+        _state.value = _state.value.copy(deepLinkReqable = r, deepLinkGameCenter = g)
+    }
+
+    private suspend fun readDeepLinks(): Pair<String, String> {
+        val reqable = runCatching { store.read(StoreKey.QQ_DEEPLINK_REQABLE) }.getOrNull().orEmpty()
+        val gameCenter =
+            runCatching { store.read(StoreKey.QQ_DEEPLINK_GAME_CENTER) }.getOrNull().orEmpty()
+        return reqable to gameCenter
     }
 
     /**
@@ -150,13 +209,14 @@ class QqGiftViewModel(
                     apply(outcome.status)
                     // 只在真跑完这一轮才记标记：失败了下次开 app 还能再试
                     repository.markAutoDone(mark)
-                    _state.value = _state.value.copy(
-                        notice = if (outcome is QqClaimOutcome.Claimed) {
-                            "已领取周签到礼包：${outcome.status.todayReward.ifBlank { "奖励" }}"
-                        } else {
-                            null
-                        },
-                    )
+                    // 只有「真的调了领取接口」才提示。NothingToClaim 说明今天早就领过了，
+                    // 那句提示不该每天开 app 都念一遍。
+                    if (outcome is QqClaimOutcome.Claimed) {
+                        celebrationBus.claim(
+                            QQ_GIFT_SIGNIN_NAME,
+                            "已领取 ${outcome.status.todayReward.ifBlank { "周签到礼包" }}",
+                        )
+                    }
                 } else {
                     apply(repository.load(credential))
                 }
@@ -179,14 +239,13 @@ class QqGiftViewModel(
             try {
                 val outcome = repository.claim(credential)
                 apply(outcome.status)
-                _state.value = _state.value.copy(
-                    notice = when (outcome) {
-                        is QqClaimOutcome.Claimed ->
-                            "已领取：${outcome.status.todayReward.ifBlank { "奖励" }}"
-
-                        is QqClaimOutcome.NothingToClaim -> "现在没有可领的周签到礼包"
-                    },
-                )
+                // 「现在没有可领的」不提示：签到没成功，不该占一条 Snackbar。
+                if (outcome is QqClaimOutcome.Claimed) {
+                    celebrationBus.claim(
+                        QQ_GIFT_SIGNIN_NAME,
+                        "已领取 ${outcome.status.todayReward.ifBlank { "周签到礼包" }}",
+                    )
+                }
                 repository.markAutoDone("${serverDateKey(currentEpochSeconds())}|${credential.uin}")
             } catch (e: Throwable) {
                 _state.value = _state.value.copy(
@@ -253,11 +312,11 @@ class QqGiftViewModel(
 
     suspend fun clearCredential() {
         repository.clearCredential()
-        _state.value = QqGiftUiState()
-    }
-
-    fun consumeNotice() {
-        _state.value = _state.value.copy(notice = null)
+        // 清凭证只清这一块的绑定状态；深度链接是设备级设置，不能被顺手抹掉
+        _state.value = QqGiftUiState(
+            deepLinkReqable = _state.value.deepLinkReqable,
+            deepLinkGameCenter = _state.value.deepLinkGameCenter,
+        )
     }
 
     fun close() {

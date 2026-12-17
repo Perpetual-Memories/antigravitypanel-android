@@ -1,5 +1,6 @@
 package com.nzd.antigravitypanel.ui.signin
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,18 +17,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.data.qq.QqWeeklySignIn
 import com.nzd.antigravitypanel.ui.component.InfoGrid
+import com.nzd.antigravitypanel.ui.component.openUrl
+import com.nzd.antigravitypanel.ui.component.showToast
 import com.nzd.antigravitypanel.ui.settings.SettingsItemMargin
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
 
 /**
  * 签到页里「QQ游戏中心周签到礼包」那一块。
@@ -39,7 +46,8 @@ import top.yukonga.miuix.kmp.window.WindowDialog
  * "今天领没领"和几个数字，输入框和警告摊在页面上会把它们挤到角落。
  * 轻触这张卡片呼出弹层——卡片本身不跳转，只是个开关。
  *
- * @param notice 领取结果的一次性提示，显示完要回调 [onConsumeNotice]。
+ * 领取结果**不再在这一页弹**：四块签到的结果统一由概览页那层 Snackbar 说
+ * （见 `SignInCelebration`），免得每次进这页都被一个"好的"挡住。
  */
 @Composable
 fun QqGiftSection(
@@ -49,7 +57,6 @@ fun QqGiftSection(
     loading: Boolean,
     claiming: Boolean,
     error: String?,
-    notice: String?,
     /** 已保存的凭证原文，弹层里回显用。 */
     credentialRaw: String,
     autoClaim: Boolean,
@@ -59,9 +66,15 @@ fun QqGiftSection(
     onClearCredential: () -> Unit,
     /** 导入抓包文件（HAR）自动识别 QQ 凭证。 */
     onImportHar: (String) -> Unit,
-    onConsumeNotice: () -> Unit,
+    /** 弹层「更多」→「打开 Reqable」要启动的深度链接。空串 = 还没设过。 */
+    deepLinkReqable: String = "",
+    /** 同上，「打开 QQ游戏中心」那条。 */
+    deepLinkGameCenter: String = "",
+    /** 保存两条深度链接（设备级，不跟账号走）。 */
+    onSaveDeepLinks: (String, String) -> Unit = { _, _ -> },
 ) {
     var sheet by remember { mutableStateOf(false) }
+    var deepLinkDialog by remember { mutableStateOf(false) }
 
     SmallTitle(text = "QQ游戏中心周签到礼包")
     Card(
@@ -180,31 +193,6 @@ fun QqGiftSection(
         }
     }
 
-    // 领取结果是"一次性"的：弹一次就清掉，不然下次进这页还会挂着一句旧话
-    if (notice != null) {
-        WindowDialog(
-            show = true,
-            title = "QQ游戏中心周签到礼包",
-            onDismissRequest = onConsumeNotice,
-        ) {
-            Column {
-                Text(
-                    text = notice,
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Button(
-                    modifier = Modifier
-                        .padding(top = 16.dp)
-                        .fillMaxWidth(),
-                    onClick = onConsumeNotice,
-                ) {
-                    Text("好的")
-                }
-            }
-        }
-    }
-
     CredentialSheet(
         show = sheet,
         hint = "在 QQ 里进游戏中心的礼包页抓一次请求，把 Cookie 请求头整条粘进来。" +
@@ -225,5 +213,44 @@ fun QqGiftSection(
         onClear = onClearCredential,
         onImportHar = onImportHar,
         onDismiss = { sheet = false },
+        // 右上角那颗「更多」：两条直达现场的路 + 一条改路标的入口。
+        // 0.9.5：GlassMenuButton 自带锚点与根宿主弹层，不再需要外层 Box 当锚。
+        endAction = {
+            QqDeepLinkMenu(
+                onOpenReqable = { openDeepLink(deepLinkReqable, "Reqable") },
+                onOpenGameCenter = { openDeepLink(deepLinkGameCenter, "QQ游戏中心") },
+                onConfigure = { deepLinkDialog = true },
+            )
+        },
     )
+
+    // 平台窗口对话框，天然盖在签到弹层之上（见 QqDeepLinkDialog 的注释）
+    if (deepLinkDialog) {
+        QqDeepLinkDialog(
+            reqableLink = deepLinkReqable,
+            gameCenterLink = deepLinkGameCenter,
+            onDismiss = { deepLinkDialog = false },
+            onSave = { reqable, gameCenter ->
+                deepLinkDialog = false
+                onSaveDeepLinks(reqable, gameCenter)
+            },
+        )
+    }
+}
+
+/**
+ * 启动用户自己填的深度链接。
+ *
+ * 两种失败要分开说，因为该做的事不一样：
+ * - 没填过：去「设定深度链接 Uri」，别让人对着一个不动的按钮猜；
+ * - 填了但拉不起来：scheme 写错了 / 对应 App 没装，系统那侧直接抛异常。
+ */
+private fun openDeepLink(uri: String, appName: String) {
+    if (uri.isBlank()) {
+        showToast("还没有设定「$appName」的深度链接，先点「设定深度链接 Uri」")
+        return
+    }
+    if (!openUrl(uri)) {
+        showToast("没有应用能打开这条 Uri，检查一下「$appName」的设定")
+    }
 }

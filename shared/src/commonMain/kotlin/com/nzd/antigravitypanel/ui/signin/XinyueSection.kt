@@ -27,7 +27,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 签到页里「悦享卡每日礼包」那一块。
@@ -38,7 +37,7 @@ import top.yukonga.miuix.kmp.window.WindowDialog
  * 凭证和「自动领取」开关同样收进 [CredentialSheet]，轻触卡片呼出——
  * 和周签到那块一个套路，理由也相同。
  *
- * @param notice 领取结果的一次性提示，显示完要回调 [onConsumeNotice]。
+ * 领取结果**不再在这一页弹**：统一由概览页那层 Snackbar 说（见 `SignInCelebration`）。
  */
 @Composable
 fun XinyueSection(
@@ -48,7 +47,6 @@ fun XinyueSection(
     loading: Boolean,
     claiming: Boolean,
     error: String?,
-    notice: String?,
     /** 已保存的凭证原文，弹层里回显用。 */
     credentialRaw: String,
     autoClaim: Boolean,
@@ -58,7 +56,6 @@ fun XinyueSection(
     onClearCredential: () -> Unit,
     /** 导入抓包文件（HAR）自动识别心悦凭证。 */
     onImportHar: (String) -> Unit,
-    onConsumeNotice: () -> Unit,
 ) {
     var sheet by remember { mutableStateOf(false) }
 
@@ -164,31 +161,6 @@ fun XinyueSection(
                         fontSize = 14.sp,
                         color = MiuixTheme.colorScheme.error,
                     )
-                }
-            }
-        }
-    }
-
-    // 领取结果是"一次性"的：弹一次就清掉，不然下次进这页还会挂着一句旧话
-    if (notice != null) {
-        WindowDialog(
-            show = true,
-            title = "悦享卡每日礼包",
-            onDismissRequest = onConsumeNotice,
-        ) {
-            Column {
-                Text(
-                    text = notice,
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Button(
-                    modifier = Modifier
-                        .padding(top = 16.dp)
-                        .fillMaxWidth(),
-                    onClick = onConsumeNotice,
-                ) {
-                    Text("好的")
                 }
             }
         }

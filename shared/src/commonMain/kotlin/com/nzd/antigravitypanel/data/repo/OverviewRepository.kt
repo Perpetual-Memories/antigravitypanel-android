@@ -18,6 +18,9 @@ import com.nzd.antigravitypanel.domain.matchTagOf
 import com.nzd.antigravitypanel.domain.modeOf
 import com.nzd.antigravitypanel.domain.parseCalendar
 import com.nzd.antigravitypanel.domain.upcomingActivities
+import com.nzd.antigravitypanel.domain.lastWeekPeriod
+import com.nzd.antigravitypanel.data.store.KeyValueStore
+import com.nzd.antigravitypanel.data.store.StoreKey
 import com.nzd.antigravitypanel.util.parseServerTime
 import com.nzd.antigravitypanel.util.startOfServerDay
 import kotlinx.serialization.Serializable
@@ -99,9 +102,10 @@ data class OverviewSnapshot(
     /**
      * 赛季等级（顶栏胶囊第二行的 `LV.n`）。
      *
-     * 来自 `center.mweapon.list` 的万象武器等级 —— `center.user.stats` 里没有等级字段，
-     * PC 端也是从这里取的（它存成 `nzm_season_level` 再画账号卡）。
-     * 0 = 这一轮没取到（新号还没有万象武器 / 接口挂了），UI 就不摆。
+     * `center.user.stats` 里没有等级字段，实际取的是**两个来源的较大值**：
+     * `center.mweapon.list` 的万象武器等级（会和 PC 端一样，但服务端更新不及时）
+     * 与周报的 `seasonEndLevel`（每周跑批，反映上周打到多少）。取舍见 [load]。
+     * 0 = 这一轮两边都没取到，UI 就不摆。
      */
     val seasonLevel: Int = 0,
 )
@@ -116,6 +120,8 @@ data class OverviewSnapshot(
 class OverviewRepository(
     private val api: NzApi,
     private val dao: MatchDao,
+    /** 只用来存「周报口径的赛季等级」（[StoreKey.WEEKLY_SEASON_LEVEL]）。 */
+    private val store: KeyValueStore,
 ) {
     /**
      * 今日机甲战局数（`n / [MECHA_TODAY_GOAL]` 里那个 n）。
@@ -183,9 +189,15 @@ class OverviewRepository(
         // 扣不到再按"任意模式"单独补一遍 —— 见 [loadSelfDetails] 里为什么不能只盯猎场
         val account = accountProfileOf(details, cookie.openid)
             ?: tolerateUnlessExpired { accountProfileOf(loadSelfDetails(cookie.openid), cookie.openid) }
-        // 赛季等级：`center.user.stats` 里**没有**这一项，得单独拉万象武器列表。
-        // 挂了只影响顶栏那一个 `LV.n`，不该拖累整页。
-        val seasonLevel = tolerateUnlessExpired { api.mweaponList().seasonLevel } ?: 0
+        // 赛季等级：`center.user.stats` 里**没有**这一项。两个来源都不完整，取较大的那个：
+        // ① `center.mweapon.list` 的 `level` —— 和 PC 端同源，但服务端只在"上一次武器事件"
+        //    时写它。2026-11-11 抓包里还是 11-03 的 148，而游戏里早过了 155；
+        // ② 周报的 `seasonEndLevel` —— 官方每周跑批算出来的等级（137 → 155）。
+        // 只看 ① 会长期落后，只看 ② 则在周中少算几天，所以取 max。两边都挂了就是 0（不摆）。
+        val seasonLevel = maxOf(
+            tolerateUnlessExpired { api.mweaponList().seasonLevel } ?: 0,
+            weeklySeasonLevel(nowSec),
+        )
         return OverviewSnapshot(
             stats = stats,
             recent = summarizeRecent(details),
@@ -194,6 +206,35 @@ class OverviewRepository(
             account = account,
             seasonLevel = seasonLevel,
         )
+    }
+
+    /**
+     * 周报口径的赛季等级（`weekly.report.overview` 的 `seasonEndLevel`）。
+     *
+     * **按周缓存**（键值是周报的 `dtstatdate`）：周报一周才跑一次批，周中反复拉到的
+     * 是同一份数字，没必要每次刷新都多打一个请求。跨周之后键值对不上，自然重拉。
+     *
+     * 失败一律不抛：这一项只影响顶栏那个 `LV.n`，拉不到就退回上一周缓存的值
+     * （它至少是"上周结束时"的真实等级，比 mweapon 那个陈旧快照更接近现状）。
+     *
+     * @return 0 = 没有任何可用值（新号 / 两个来源都挂了）。
+     */
+    private suspend fun weeklySeasonLevel(nowSec: Long): Int {
+        val period = lastWeekPeriod(nowSec)
+        val cached = runCatching { store.read(StoreKey.WEEKLY_SEASON_LEVEL) }.getOrNull()
+        val cachedWeek = cached?.substringBefore('|').orEmpty()
+        val cachedLevel = cached?.substringAfter('|', "")?.toIntOrNull() ?: 0
+        if (cachedWeek == period.dtstatdate && cachedLevel > 0) return cachedLevel
+
+        val fresh = tolerateUnlessExpired {
+            api.weeklyOverview(period.dtstatdate).seasonEndLevel
+        } ?: 0
+        if (fresh <= 0) return cachedLevel
+
+        runCatching {
+            store.write(StoreKey.WEEKLY_SEASON_LEVEL, "${period.dtstatdate}|$fresh")
+        }
+        return fresh
     }
 
     /**

@@ -10,12 +10,12 @@ import android.os.Build
 import android.widget.Toast
 import com.nzd.antigravitypanel.requireContext
 
-actual fun openUrl(url: String) {
+actual fun openUrl(url: String): Boolean {
     val context = requireContext()
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    runCatching { context.startActivity(intent) }
+    return runCatching { context.startActivity(intent) }.isSuccess
 }
 
 actual fun copyToClipboard(text: String, label: String) {

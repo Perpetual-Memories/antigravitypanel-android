@@ -42,14 +42,20 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.icon.symbol.Import
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 
 /** 那句风险提示。三块签到共用一套文案，改一处即可。 */
 internal const val SIGNIN_RISK_NOTICE =
@@ -99,6 +105,14 @@ fun CredentialSheet(
     /** 导入抓包文件。拿到的是文件内容（UTF-8 文本），由 ViewModel 去认凭证。 */
     onImportHar: (String) -> Unit,
     onDismiss: () -> Unit,
+    /**
+     * 标题栏右侧那颗按钮。
+     *
+     * 只有 QQ 周签到用它（「更多」→ 打开 Reqable / 游戏中心 / 设定深度链接），
+     * 心悦那块传 null 就什么都不摆。做成槽位而不是在这里写死菜单：这块弹层
+     * 是两块签到共用的，把 QQ 专有的动作塞进来会让另一块平白多一颗按钮。
+     */
+    endAction: (@Composable () -> Unit)? = null,
 ) {
     val state = rememberTextFieldState()
     var confirmClear by remember { mutableStateOf(false) }
@@ -114,11 +128,13 @@ fun CredentialSheet(
         }
     }
 
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "Cookie 设定",
+        endAction = endAction,
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         // 外层只负责"滚动区 + 固定底栏"，自身不滚。
         // 滚动区高度 = 弹层可用高度 - 底栏，保证底栏永远在屏幕里（小屏 / 键盘弹起也成立）。
         // 让出系统导航栏（手势条）+ 12dp：弹层贴底，不让 inset 的话底栏会被手势条压住
@@ -141,7 +157,7 @@ fun CredentialSheet(
             HintCard(text = hint)
 
             val input = state.text.toString()
-            TextField(
+            GlassTextField(
                 state = state,
                 label = inputLabel,
                 modifier = Modifier.fillMaxWidth(),
@@ -154,7 +170,7 @@ fun CredentialSheet(
                         enabled = input.isNotBlank(),
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Ok,
+                            imageVector = MiuixIcons.Symbol.Ok.imageVector,
                             contentDescription = "保存凭证",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
@@ -182,9 +198,9 @@ fun CredentialSheet(
 
             RiskNotice()
 
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+                cornerRadius = 16.dp,
             ) {
                 SwitchPreference(
                     checked = autoClaim,
@@ -229,7 +245,7 @@ fun CredentialSheet(
                     onClick = { pickHar() },
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Import,
+                        imageVector = MiuixIcons.Symbol.Import.imageVector,
                         contentDescription = "从抓包文件导入",
                         // 显式给尺寸：方形按钮不大，图标按默认尺寸画会顶到边上
                         modifier = Modifier.size(22.dp),
@@ -290,9 +306,10 @@ fun CredentialSheet(
  */
 @Composable
 fun HintCard(text: String, modifier: Modifier = Modifier) {
-    Card(
+    GlassCard(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
+        cornerRadius = 16.dp,
+        colors = GlassCardDefaults.colors(
             color = MiuixTheme.colorScheme.secondaryContainer,
             contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
         ),
@@ -318,10 +335,10 @@ fun HintCard(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun RiskNotice() {
     val dark = isInDarkTheme()
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = CardCornerRadius,
-        colors = CardDefaults.defaultColors(
+        colors = GlassCardDefaults.colors(
             color = if (dark) Color(0xFF3A2D12) else Color(0xFFFFF3D6),
         ),
     ) {
@@ -340,7 +357,8 @@ private fun ClearCredentialDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "清除凭证",
         onDismissRequest = onDismiss,
@@ -352,20 +370,17 @@ private fun ClearCredentialDialog(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Row(modifier = Modifier.padding(top = 16.dp)) {
-                Button(
+                GlassDialogButton(
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(),
+                    role = GlassDialogButtonRole.Normal,
                     onClick = onDismiss,
                 ) {
                     Text("取消")
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Button(
+                GlassDialogButton(
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        contentColor = Color.White,
-                    ),
+                    role = GlassDialogButtonRole.Destructive,
                     onClick = onConfirm,
                 ) {
                     Text("清除")

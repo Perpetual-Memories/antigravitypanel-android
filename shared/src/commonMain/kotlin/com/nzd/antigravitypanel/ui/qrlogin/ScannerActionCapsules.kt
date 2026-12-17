@@ -73,8 +73,8 @@ fun ScannerActionCapsules(
             icon = {
                 // 应用图标（去掉白底板的字形版）刷成纯白。ic_app 那张带白底的整图
                 // 在这里会被缩成一枚白色圆角方块，看不出是什么。
-                // ⚠️ 30dp 而不是 24dp：ic_app_mark 的字形只占画布的 ~71%，
-                // 给 24dp 的话实际只有 ~17dp，和旁边那颗 24dp 的二维码图标一比就显小。
+                // ⚠️ 30dp 而不是 24dp：ic_app_mark 的字形占画布 ~67%，
+                // 给 24dp 的话实际只有 ~16dp，和旁边那颗 24dp 的二维码图标一比就显小。
                 Image(
                     painter = appMarkPainter(),
                     contentDescription = null,

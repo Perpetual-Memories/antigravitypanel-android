@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,8 +50,6 @@ data class SupercoreUiState(
     /** 正在领取 / 抽奖。和 [loading] 分开：前者会改服务端状态，要挡重复点击。 */
     val running: Boolean = false,
     val error: String? = null,
-    /** 一次性结果提示（签到了什么、抽到了什么），显示完由 UI 调 [consumeNotice]。 */
-    val notice: String? = null,
     /** 官方「领奖记录」，直接从服务端拉，不做本地记账。 */
     val records: List<SupercoreGiftRecord> = emptyList(),
     val recordsTotal: Int = 0,
@@ -91,6 +90,15 @@ class SupercoreViewModel(
 ) {
     private val repository = SupercoreRepository(store, api)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val celebrationBus = SignInCelebrationBus()
+
+    /**
+     * 这一轮**真的签上了**才发一条，概览页统一弹 Snackbar。
+     *
+     * 只有抽奖（白天打局攒了积分）不算签到成功，不发 —— 否则每点一次刷新都会念一句。
+     */
+    val celebrations: Flow<SignInCelebration> = celebrationBus.events
 
     private val seededStatus = cachedSeed?.let { SupercoreCacheCodec.decode(it) }
         ?.toStatus(currentEpochSeconds())
@@ -162,6 +170,9 @@ class SupercoreViewModel(
                 // 先看队伍：**没成团时服务端对领取只回一句"网络繁忙"**，看不出原因。
                 // 这里提前拦住，队长还能拿到一颗「确认成团」按钮。
                 val teamResult = runCatching { api.team(credential, plan, role) }
+                // ⚠️ 队伍这一路是 `runCatching` 吞掉的：活动已结束时 40004 最先从这里冒出来，
+                // 不在这里收口的话它会被当成"队伍没成团"混过去，概览那行永远收不起来。
+                if (markEnded(teamResult.exceptionOrNull())) return@launch
                 val team = teamResult.getOrNull()
                 val teamBlock = teamBlockOf(team)
                 // 队伍 flow 存在却读不到：把原因说出来，别让它伪装成领取时的"网络繁忙"
@@ -172,7 +183,10 @@ class SupercoreViewModel(
                     null
                 }
                 if (teamBlock != null || teamFailure != null) {
-                    val holds = runCatching { api.holds(credential, plan) }.getOrDefault(emptyMap())
+                    val holdsResult = runCatching { api.holds(credential, plan) }
+                    // 同一条理由：这里的 holds 也是被吞的
+                    if (markEnded(holdsResult.exceptionOrNull())) return@launch
+                    val holds = holdsResult.getOrDefault(emptyMap())
                     val points = runCatching { api.points(credential, plan, role) }
                         .getOrDefault(SupercorePoints(null, null))
                     apply(
@@ -182,11 +196,13 @@ class SupercoreViewModel(
                             holds = holds,
                             points = points,
                             signedToday = _state.value.status.signedToday && !_state.value.status.stale,
+                            // 被队伍状态拦住时什么也没执行，所以保留今天"跑过一轮"的结论
+                            settledToday = _state.value.status.settledToday &&
+                                !_state.value.status.stale,
                             notStarted = false,
                             message = teamBlock?.message ?: teamFailure.orEmpty(),
                         ),
                         roles = roles,
-                        notice = null,
                         needsTeamConfirm = teamBlock?.needsConfirm == true,
                         teamLeader = teamBlock?.leader == true,
                     )
@@ -206,11 +222,13 @@ class SupercoreViewModel(
                             holds = holds,
                             points = points,
                             signedToday = _state.value.status.signedToday && !_state.value.status.stale,
+                            // 只读刷新不发写请求，今天"跑过一轮"的结论不能被它抹掉
+                            settledToday = _state.value.status.settledToday &&
+                                !_state.value.status.stale,
                             notStarted = _state.value.status.notStarted,
                             message = _state.value.status.message,
                         ),
                         roles = roles,
-                        notice = null,
                     )
                     return@launch
                 }
@@ -220,9 +238,16 @@ class SupercoreViewModel(
                     plan = plan,
                     status = outcome.status,
                     roles = roles,
-                    notice = outcome.notice,
                 )
+                // 只有这一轮**真的签上了**才提示。只抽了奖（积分是白天打局攒的）不算，
+                // 否则每点一次刷新都会多念一句。
+                outcome.detail?.let {
+                    celebrationBus.claim(SUPERCORE_SIGNIN_NAME, it)
+                }
             } catch (e: Throwable) {
+                // 40004「活动已结束」不是"这次没拉到"，是这一期没了：收口到 markEnded，
+                // 那条路会把状态落盘并立刻让概览那行消失。
+                if (markEnded(e)) return@launch
                 _state.value = _state.value.copy(
                     loading = false,
                     running = false,
@@ -287,10 +312,12 @@ class SupercoreViewModel(
                     loading = false,
                     running = false,
                     needsTeamConfirm = false,
-                    notice = "已确认成团，开始领取…",
                 )
                 refresh(autoRun = true)
             } catch (e: Throwable) {
+                // 40004「活动已结束」不是"这次没拉到"，是这一期没了：收口到 markEnded，
+                // 那条路会把状态落盘并立刻让概览那行消失。
+                if (markEnded(e)) return@launch
                 _state.value = _state.value.copy(
                     loading = false,
                     running = false,
@@ -311,6 +338,14 @@ class SupercoreViewModel(
                 error = "没认出来，要一段含 T-OPENID 和 T-ACCESS-TOKEN 的请求头",
             )
             return null
+        }
+        // 重新贴凭证 / 重导 HAR = 可能已经是新一期了：先把「当期活动已完成」和
+        // 「活动已结束」这两个结论连同落盘缓存一起作废，让下面这次刷新按服务端真实数据重算。
+        // 否则新一期开局会顶着一个残留的勾 / 一直缩在概览外面。
+        // 只在有结论时才清：没完成时清掉会把手上「今天已签到」的推断一起丢掉。
+        if (_state.value.status.periodComplete || _state.value.status.ended) {
+            repository.clearStatus()
+            _state.value = _state.value.copy(status = SupercoreStatus())
         }
         _state.value = _state.value.copy(
             bound = true,
@@ -383,10 +418,6 @@ class SupercoreViewModel(
         _state.value = _state.value.copy(roleKey = key)
     }
 
-    fun consumeNotice() {
-        _state.value = _state.value.copy(notice = null)
-    }
-
     fun close() {
         scope.cancel()
     }
@@ -441,6 +472,10 @@ class SupercoreViewModel(
         // 服务端这类拒绝常常只是一个 msg，不抛 ret，所以要单独记下来给卡片显示。
         var hint = ""
         var signedToday = _state.value.status.signedToday && !_state.value.status.stale
+        var settledToday = _state.value.status.settledToday && !_state.value.status.stale
+        // 这一轮真的领到了某一天的签到奖励（而不是"服务端说早就签过了"）。
+        // Snackbar 只认它：只抽了奖、只领了任务积分都不弹。
+        var signedNow = false
         val notes = ArrayList<String>()
 
         // 同样不吞：读不到 holdList 时后面的 remain 全是 0，会静默什么都不领
@@ -461,6 +496,8 @@ class SupercoreViewModel(
                             credential = credential,
                             role = role,
                             signedToday = signedToday,
+                            settledToday = settledToday,
+                            signedNow = signedNow,
                             notes = notes,
                             notStarted = true,
                             message = message,
@@ -481,6 +518,8 @@ class SupercoreViewModel(
                         credential = credential,
                         role = role,
                         signedToday = signedToday,
+                        settledToday = settledToday,
+                        signedNow = signedNow,
                         notes = notes,
                         notStarted = true,
                         message = message,
@@ -518,6 +557,7 @@ class SupercoreViewModel(
                     break
                 }
                 signedToday = true
+                signedNow = true
                 notStarted = false
                 hint = ""
                 val reward = rewardTextOf(data)
@@ -592,11 +632,18 @@ class SupercoreViewModel(
             pointsBefore
         }
 
+        // 这一轮跑到了最后（没在"没开始 / 没成团"那两处提前 return）：
+        // 能领的积分、能抽的奖都已经处理过一遍，今天这就叫办完了。
+        // 抽奖那头被服务端拒掉（`lastError` 非空）时不再补一个 true —— 那是"还有事没办成"，
+        // 但今天早些时候已经跑完过一轮的话，这个结论保留。
+        settledToday = settledToday || lastError.isNullOrBlank()
+
         val status = buildStatus(
             plan = plan,
             holds = holdsFinal,
             points = pointsFinal,
             signedToday = signedToday,
+            settledToday = settledToday,
             notStarted = notStarted,
             // 优先说"这一轮为什么没办成"：没开活动 > 抽奖被拒 > 签到/任务被拒。
             // 都为空时把上一轮的话清掉，否则换成能领的状态后还挂着旧的"请先成团"。
@@ -608,8 +655,12 @@ class SupercoreViewModel(
         )
         repository.writeStatus(status)
 
-        val notice = buildNotice(notes, draws)
-        return RunOutcome(status = status, notice = notice)
+        return RunOutcome(
+            status = status,
+            // 只有这一轮真的签上了才带 detail；只抽奖 / 只领任务积分是 null。
+            // 服务端没给奖励文案时退一句「已签到」——签到确实发生过了，不能静默。
+            detail = if (signedNow) buildDetail(notes, draws) ?: "已签到" else null,
+        )
     }
 
     /** 活动没开时提前收尾：不再打签到/抽奖，但状态要照常落盘。 */
@@ -618,6 +669,8 @@ class SupercoreViewModel(
         credential: SupercoreCredential,
         role: SupercoreRole?,
         signedToday: Boolean,
+        settledToday: Boolean,
+        signedNow: Boolean,
         notes: List<String>,
         notStarted: Boolean,
         message: String,
@@ -630,32 +683,39 @@ class SupercoreViewModel(
             holds = holds,
             points = points,
             signedToday = signedToday,
+            settledToday = settledToday,
             notStarted = notStarted,
             message = message,
         )
         repository.writeStatus(status)
-        return RunOutcome(status = status, notice = buildNotice(notes, 0))
+        return RunOutcome(
+            status = status,
+            detail = if (signedNow) buildDetail(notes, 0) ?: "已签到" else null,
+        )
     }
 
-    private suspend fun buildNotice(
+    /**
+     * Snackbar 里那句结果的正文。
+     *
+     * 只在**这一轮真的签上了**之后调用（调用方按 `signedNow` 判），所以不说
+     * "已签到"那种带状态的词也行 —— 但说出来用户才知道是签到给的还是抽奖给的。
+     */
+    private fun buildDetail(
         notes: List<String>,
         draws: Int,
     ): String? {
         if (notes.isEmpty()) return null
         val signNotes = notes.filter { it.startsWith("签到：") }
         val drawNotes = notes.filterNot { it.startsWith("签到：") }
-        return buildString {
+        return buildList {
             if (signNotes.isNotEmpty()) {
-                append("已签到：")
-                append(signNotes.joinToString("、") { it.removePrefix("签到：") })
+                add("已签到，获得 ${signNotes.joinToString("、") { it.removePrefix("签到：") }}")
             }
             if (drawNotes.isNotEmpty()) {
-                if (isNotEmpty()) append('\n')
-                append("抽奖 $draws 次：")
-                append(drawNotes.take(5).joinToString("、"))
-                if (drawNotes.size > 5) append(" 等")
+                val more = if (drawNotes.size > 5) " 等" else ""
+                add("抽奖 $draws 次：${drawNotes.take(5).joinToString("、")}$more")
             }
-        }.ifBlank { null }
+        }.joinToString("；").ifBlank { null }
     }
 
     private fun buildStatus(
@@ -663,6 +723,7 @@ class SupercoreViewModel(
         holds: Map<Int, SupercoreHold>,
         points: SupercorePoints,
         signedToday: Boolean,
+        settledToday: Boolean,
         notStarted: Boolean,
         message: String,
     ): SupercoreStatus {
@@ -679,17 +740,50 @@ class SupercoreViewModel(
             drawsRemain = lottery?.remain,
             drawsTotal = lottery?.total,
             signedToday = signedToday,
+            settledToday = settledToday,
             notStarted = notStarted,
+            // 一旦判过"这一期结束了"就一直保持收起，直到重新导入凭证 / 换活动网址
+            // （`saveCredential` 会清缓存）—— 用户 2026-12-03 明确要求这个口径。
+            // 服务端有时只是某一支 flow 回「活动已结束」而 holds 还能答话，所以这里
+            // 也按文案兜一层，别让它把已经收起的行又放出来。
+            ended = _state.value.status.ended || endedText(message),
             message = message,
             savedAtSec = currentEpochSeconds(),
         )
+    }
+
+    /**
+     * 「活动已结束」的唯一收口。
+     *
+     * 只要有任何一处请求把它带回来，就**立刻**写进 state + 落盘：概览那张卡当场消失，
+     * 不用等下一次冷启动；之后一直保持收起，直到用户重新导入凭证 / 换活动网址。
+     *
+     * 为什么需要这么一层：40004 有好几条路会被 `runCatching` 吞掉（队伍、holds），
+     * 那些地方原本只会变成一句 `message`，收不起来。
+     */
+    private suspend fun markEnded(error: Throwable?): Boolean {
+        if (error !is SupercoreApiException || !error.ended) return false
+        markEnded()
+        return true
+    }
+
+    private suspend fun markEnded() {
+        // 已经收起了就不重复写盘；但调用方仍要靠返回值决定要不要中断这一轮
+        if (_state.value.status.ended) return
+        val status = _state.value.status.copy(ended = true, message = "")
+        _state.value = _state.value.copy(
+            status = status,
+            error = null,
+            loading = false,
+            running = false,
+        )
+        repository.writeStatus(status)
     }
 
     private suspend fun apply(
         plan: SupercorePlan,
         status: SupercoreStatus,
         roles: List<SupercoreRole>,
-        notice: String?,
         needsTeamConfirm: Boolean = false,
         teamLeader: Boolean = false,
     ) {
@@ -710,13 +804,12 @@ class SupercoreViewModel(
             loading = false,
             running = false,
             error = null,
-            notice = notice ?: _state.value.notice,
             needsTeamConfirm = needsTeamConfirm,
             teamLeader = teamLeader,
         )
     }
 
-    private data class RunOutcome(val status: SupercoreStatus, val notice: String?)
+    private data class RunOutcome(val status: SupercoreStatus, val detail: String?)
 
     private data class TeamBlock(
         val message: String,
@@ -752,6 +845,15 @@ class SupercoreViewModel(
 }
 
 /**
+ * 服务端那句话里"这一期结束了"的说法。
+ *
+ * 只认「已结束 / 已经结束」：活动页在没结束时也会写「活动于 11月30日 23:59 结束」，
+ * 拿光秃秃的「结束」去匹配会把正常活动判成结束。
+ */
+private fun endedText(message: String): Boolean =
+    message.contains("已结束") || message.contains("已经结束")
+
+/**
  * 服务端把「拒绝」写进 `data.msg` 而不是 ret 的情况（实测 524501 就是这样）。
  *
  * 只用来判"这条到底成没成"，不拿来给用户看；"未中奖"是**正常抽奖结果**，要排除。
@@ -773,6 +875,8 @@ internal fun describeSupercoreError(e: Throwable): String = when (e) {
     is SupercoreApiException -> when {
         e.loginExpired -> "凭证过期或对不上这个活动，重新抓一次超核活动页的请求头（多半是 T-APPID 不对）"
         e.notStarted -> e.msg.orEmpty().ifBlank { "活动还没开始" }
+        // 40004 只留一句人话：这一期已经关了，带着 ret 号只会让人以为还要重试
+        e.ended -> "活动已结束"
         else -> "活动返回 ret=${e.ret}：${e.msg ?: "没有说明"}"
     }
 

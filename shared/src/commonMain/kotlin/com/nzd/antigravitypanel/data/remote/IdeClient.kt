@@ -61,7 +61,7 @@ class IdeClient(
                     append("method", method.apiName)
                     // 福利站那组抓包里没有 from_source / seasonID，别多发
                     if (method.chart.withSourceParams) {
-                        append("from_source", "2")
+                        append("from_source", method.fromSource.toString())
                         // seasonID 在表单顶层和 param 里各出现一次，两处都要发
                         append("seasonID", config.seasonID.toString())
                     }

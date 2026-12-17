@@ -20,6 +20,21 @@ enum class IdePage(val easUrl: String) {
 
     /** 福利站。签到、积分兑换、任务中心都挂在这个页面下。 */
     Welfare("http://wechatmini.qq.com/-/-/pages/welfare/welfare/"),
+
+    /**
+     * 金品掉落记录页。`season.report.goldenItems` 只在这个入口下发数据，
+     * 拿 record / index 那两个 eas_url 去调会拿到空列表。
+     */
+    DropLog("http://wechatmini.qq.com/-/-/packagespecial/pages/drop-log/drop-log/"),
+
+    /**
+     * 周报。**它不是小程序原生页**，是小程序里用 `web-view` 打开的赛季活动 H5
+     * （`/cp/a20260201nzzb/`）—— `weekly.report.overview` 这一族只在这个页面下出现过。
+     *
+     * ⚠️ 活动号 `a20260201nzzb` 会随赛季换，换掉之后这个 eas_url 要跟着改；
+     * 接口本身（method 名 + 参数 + 返回结构）不会变，变了再按抓包更新。
+     */
+    WeeklyReport("http://nzm.qq.com/cp/a20260201nzzb/"),
 }
 
 /**
@@ -57,6 +72,16 @@ enum class IdeMethod(
     val page: IdePage,
     /** 这个 method 属于哪组活动。默认 [IdeChart.Main]，即现有的那 26 个。 */
     val chart: IdeChart = IdeChart.Main,
+    /**
+     * 表单里的 `from_source`。
+     *
+     * 小程序原生页（index / record / welfare …）抓到的都是 `2`，所以它是默认值；
+     * 周报那组 H5（[IdePage.WeeklyReport]）抓到的全是 `5`，跟页面一起换。
+     * 这个值到底有没有被服务端校验没定论 —— 2026-11-10 抓包只证明
+     * 「同一组 `iChartId/sIdeToken` 下 `2` 和 `5` 都能拿到数据」，
+     * 这里按页面原样发，出问题先怀疑它。
+     */
+    val fromSource: Int = 2,
 ) {
     // 战绩
     UserStats("center.user.stats", IdePage.Record),
@@ -64,6 +89,19 @@ enum class IdeMethod(
     GameDetail("center.game.detail", IdePage.RecordInfo),
     MapStats("center.user.map.stats", IdePage.Record),
     MapDrop("center.user.map.drop", IdePage.Index),
+
+    /**
+     * 金品掉落记录（`season.report.goldenItems`）。
+     *
+     * 2026-11-09 抓「掉落记录」页确认：param 是 `{"seasonID":4}`，响应是
+     * `{total, list:[{iGoodsID, itemName, quality, iconURL, dropTime, dropTimestamp,
+     * iDungeonID, dungeonName, mapID, subModeType, isFirstDrop}]}`，按时间倒序、
+     * 一次全给（抓包里 total 和 list.size 都是 25，没有分页）。
+     *
+     * ⚠️ 它和 [MapDrop]（`center.user.map.drop`）**不是一回事**：那个接口抓包里
+     * 恒返回空数组，真正有内容的是这条。eas_url 也必须是 [IdePage.DropLog]。
+     */
+    GoldenItems("season.report.goldenItems", IdePage.DropLog),
     MapItemList("center.map.item.list", IdePage.Record),
 
     /**
@@ -86,6 +124,65 @@ enum class IdeMethod(
     UserInfo("user.info", IdePage.Index),
     WeeklyReportStatus("weekly.report.status", IdePage.Index),
     EventReport("event.report", IdePage.Index),
+
+    // 周报（小程序 web-view 里那个 H5，见 IdePage.WeeklyReport）
+    /**
+     * 周报 · 数据概览。
+     *
+     * param `{"seasonID":4,"phaseID":"","dtstatdate":"20261108"}`，`dtstatdate`
+     * 是**上周周日**（`yyyyMMdd`，按北京时间算）。
+     * 返回 `{onlineTime(秒), huntGameCount, towerGameCount, rankGameCount,
+     * seasonStartLevel, seasonEndLevel, nickname, avatar}`，后两个是
+     * percent-encoded 的，展示前要解。
+     */
+    WeeklyReportOverview("weekly.report.overview", IdePage.WeeklyReport, fromSource = 5),
+
+    /**
+     * 周报 · 猎场。
+     *
+     * 返回 `{huntGameCount, huntPassCount, huntOnlineTime(秒), favoriteMap, frequentWeapons}`。
+     * `favoriteMap` 里那四个字段沿用了塔防的命名（`towerTotalNum` / `towerWinNum` /
+     * `towerTotalGametime` / `towerMinGametime`），不是笔误。
+     */
+    WeeklyReportHunt("weekly.report.huntGame", IdePage.WeeklyReport, fromSource = 5),
+
+    /**
+     * 周报 · 塔防。
+     *
+     * ⚠️ 这个 method 的字段是**蛇形命名**（`tower_win_num` / `tower_total_gametime` /
+     * `tower_total_placecount`），和猎场那个驼峰的完全是两套，别照抄。
+     * `favoriteMap` 用的又是 `max_num_tower_*` 这一族。
+     * 上周没打塔防时服务端只回 `{"towerGameCount":0}`，其余字段都不出现。
+     */
+    WeeklyReportTower("weekly.report.towerGame", IdePage.WeeklyReport, fromSource = 5),
+
+    /**
+     * 周报 · 收获。
+     *
+     * 返回 `{icount, fragmentProgress[], legendDrops[]}`：
+     * - `icount` 本周开的钛金宝箱数
+     * - `fragmentProgress[]` 传说武器碎片，字段是 `startCount / endCount / requireCount`
+     *   （上周初 → 上周末，满 100 解锁）
+     * - `legendDrops[]` 本周传说掉落，字段和 `season.report.goldenItems` 基本同形
+     */
+    WeeklyReportItemInfo("weekly.report.itemInfo", IdePage.WeeklyReport, fromSource = 5),
+
+    /**
+     * 周报 · 关键词与彩蛋。
+     *
+     * 返回 `{easter_eggs:[{title,description}], keyword}`。`keyword` 就是概览页那句
+     * 「本周关键词」，和彩蛋同源，所以合成一个 method 发。
+     */
+    WeeklyReportEasterEgg("weekly.report.easterEggAndKeyword", IdePage.WeeklyReport, fromSource = 5),
+
+    /**
+     * 周报 · 最佳搭档。
+     *
+     * 返回 `{gameCountWithPartner, gameCount, gameTimeWithPartner, onlineTime,
+     * partnerNickname, partnerAvatar}`，昵称和头像是 percent-encoded 的。
+     * **上周没组过队时整个 `data` 是 null**，调用方按可空收。
+     */
+    WeeklyReportBestPartner("weekly.report.bestPartner", IdePage.WeeklyReport, fromSource = 5),
 
     // 图鉴
     CollectionHome("collection.home", IdePage.Index),

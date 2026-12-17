@@ -71,13 +71,15 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Snackbar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
+import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /**
  * 每日简报。版式照 PC 端 v2.0.0 的「每日简报」页：
@@ -155,18 +157,16 @@ fun DailyBriefingScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "days") {
-                TabRow(
+                // 0.9.5：Glass 样式的胶囊标签条（primary：选中是主题色实底胶囊，
+                // 未选中是浅色底）。七格日期条比屏宽长，所以用可横向滚动的
+                // GlassScrollableTabRow（宽度按文字自适应，不会裁「10月29日」）。
+                GlassScrollableTabRow(
                     tabs = days.map { it.label },
-                    selectedTabIndex = selectedIndex,
-                    onTabSelected = { selectedIndex = it },
-                    // ⚠️ Miuix 的 TabRow 是**所有格子等宽**的，宽度只按 min/max 取，不会量文字。
-                    // 默认 minWidth = 76dp，减去左右各 12dp 内边距只剩 52dp，
-                    // 「10月29日」这种五个字（两个全角 + 数字）放不下 ⇒ 末尾出省略号。
-                    // 给到 104dp 才有 80dp 的文字区，正常字号 / 轻微放大都不裁字；
-                    // 七格总宽超过屏宽时组件自己横向滚动（和 PC 端的日期条一致）。
-                    minWidth = 104.dp,
-                    maxWidth = 104.dp,
-                    itemSpacing = 6.dp,
+                    selectedIndex = selectedIndex,
+                    onSelect = { selectedIndex = it },
+                    backdrop = LocalPageBackdrop.current,
+                    colors = GlassTabRowDefaults.primaryColors(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -622,11 +622,12 @@ private fun RecordsSheet(
     carryCount: Int,
     onDismiss: () -> Unit,
 ) {
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "${dayTitle} · 场次",
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -672,11 +673,12 @@ private fun ActiveHoursSheet(
     briefing: DailyBriefing,
     onDismiss: () -> Unit,
 ) {
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "${dayTitle} · 活跃时段",
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -759,11 +761,12 @@ private fun ModesSheet(
     briefing: DailyBriefing,
     onDismiss: () -> Unit,
 ) {
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "${dayTitle} · 模式分布",
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()

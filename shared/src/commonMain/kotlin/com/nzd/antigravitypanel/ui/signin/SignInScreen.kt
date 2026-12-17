@@ -28,11 +28,7 @@ import com.nzd.antigravitypanel.data.credential.MiniProgramCredential
 import com.nzd.antigravitypanel.data.signin.SignInStatus
 import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
 import com.nzd.antigravitypanel.ui.component.InfoGrid
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
-import com.nzd.antigravitypanel.ui.component.TopBarGlassBackButton
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -51,8 +47,13 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import com.nzd.antigravitypanel.ui.component.GlassBackButton
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nzd.antigravitypanel.ui.component.rememberTopBarOverlap
+import com.nzd.antigravitypanel.ui.component.overScrollTopAppBar
 
 /**
  * 签到明细页。概览那张卡点开进来。
@@ -95,33 +96,24 @@ fun SignInScreen(
     val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
     val pullToRefreshState = rememberPullToRefreshState()
+    val listState = rememberLazyListState()
+    val topBarOverlap by rememberTopBarOverlap(listState, scrollBehavior)
     var welfareSheet by remember { mutableStateOf(false) }
-    // 返回键玻璃的定位锚点：位置由顶栏槽位里那个占位上报。
-    // 玻璃必须画在顶栏**外面**那层不被裁的 overlay 上 —— Miuix 顶栏自带
-    // clipToBounds，溢出到 42dp 之外的阴影会被切成一条直边。
-    val backGlassAnchor = remember { TopBarGlassAnchor() }
 
     BarBlurHost(enabled = liquidGlassEnabled) {
+        val pageBackdrop = LocalPageBackdrop.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                BlurredBar(
-                    topGradient = true,
-                    startGlassAnchor = backGlassAnchor,
-                    startGlass = {
-                        TopBarGlassBackButton(
-                            onBack = onBack,
-                            scrollBehavior = scrollBehavior,
-                        )
-                    },
-                ) {
-                    SmallTopAppBar(
-                        title = "每日签到",
-                        color = Color.Transparent,
-                        scrollBehavior = scrollBehavior,
-                        navigationIcon = { TopBarGlassPlaceholder(backGlassAnchor) },
-                    )
-                }
+                GlassTopAppBar(
+                    title = "每日签到",
+                    isContentScrolled = topBarOverlap,
+                    backdrop = pageBackdrop,
+                    progressiveBlur = pageBackdrop != null,
+                    expandable = false,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { GlassBackButton(onBack = onBack) },
+                )
             },
         ) { innerPadding ->
             BarBackdropContent(modifier = Modifier.fillMaxSize()) {
@@ -161,9 +153,10 @@ fun SignInScreen(
                     contentPadding = contentPadding,
                 ) {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .overScrollVertical()
+                            .overScrollTopAppBar(scrollBehavior)
                             // 甩到列表顶 / 底时的一记轻振动（NexioSchedule 同款）
                             .scrollEndHaptic()
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -180,7 +173,6 @@ fun SignInScreen(
                                 loading = state.loading,
                                 signing = state.signing,
                                 hasCookie = cookie != null,
-                                notice = state.notice,
                                 onSign = { viewModel.signNow(cookie) },
                                 onOpenSettings = { welfareSheet = true },
                             )
@@ -212,7 +204,6 @@ fun SignInScreen(
                                 loading = qqState.loading,
                                 claiming = qqState.claiming,
                                 error = qqState.error,
-                                notice = qqState.notice,
                                 credentialRaw = qqState.credentialRaw,
                                 autoClaim = autoClaimQqGift,
                                 onClaim = qqViewModel::claim,
@@ -228,7 +219,11 @@ fun SignInScreen(
                                 onImportHar = { text ->
                                     scope.launch { qqViewModel.importFromHar(text) }
                                 },
-                                onConsumeNotice = qqViewModel::consumeNotice,
+                                deepLinkReqable = qqState.deepLinkReqable,
+                                deepLinkGameCenter = qqState.deepLinkGameCenter,
+                                onSaveDeepLinks = { reqable, gameCenter ->
+                                    scope.launch { qqViewModel.saveDeepLinks(reqable, gameCenter) }
+                                },
                             )
                         }
 
@@ -240,7 +235,6 @@ fun SignInScreen(
                                 loading = xinyueState.loading,
                                 claiming = xinyueState.claiming,
                                 error = xinyueState.error,
-                                notice = xinyueState.notice,
                                 credentialRaw = xinyueState.credentialRaw,
                                 autoClaim = autoClaimXinyueGift,
                                 onClaim = xinyueViewModel::claim,
@@ -256,7 +250,6 @@ fun SignInScreen(
                                 onImportHar = { text ->
                                     scope.launch { xinyueViewModel.importFromHar(text) }
                                 },
-                                onConsumeNotice = xinyueViewModel::consumeNotice,
                             )
                         }
 
@@ -281,7 +274,6 @@ fun SignInScreen(
                                 },
                                 onConfirmTeam = supercoreViewModel::confirmTeam,
                                 onLoadRecords = supercoreViewModel::loadRecords,
-                                onConsumeNotice = supercoreViewModel::consumeNotice,
                             )
                         }
 
@@ -317,7 +309,6 @@ private fun TodayCard(
     loading: Boolean,
     signing: Boolean,
     hasCookie: Boolean,
-    notice: String?,
     onSign: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -370,16 +361,8 @@ private fun TodayCard(
                 }
             }
 
-            // 自动领到东西了说一句：这件事没有按钮也没有入口，全是开 app 那一下做的，
-            // 不说的话用户只看到积分涨了，不知道是从哪来的。
-            if (notice != null) {
-                Text(
-                    text = notice,
-                    modifier = Modifier.padding(top = 6.dp),
-                    fontSize = 13.sp,
-                    color = signInAccentColor(),
-                )
-            }
+            // 领取结果不再在这里摆一行字：四块签到的结果统一由概览页那层 Snackbar 说。
+            // 同一句信息在二级页再挂一遍，下次进来还留着上一次的旧话。
 
             if (available && status.date.isNotBlank()) {
                 InfoGrid(

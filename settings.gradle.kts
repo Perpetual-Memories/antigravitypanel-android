@@ -27,6 +27,10 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        // 首启引导照搬 Nexio 的控件与玻璃渲染：NexioUI / SoftGlass（Apache-2.0）发在 JitPack
+        maven("https://jitpack.io") {
+            content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
+        }
     }
 }
 

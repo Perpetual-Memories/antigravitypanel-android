@@ -10,7 +10,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
-import com.nzd.antigravitypanel.ui.theme.AppTheme
 import com.nzd.antigravitypanel.ui.theme.ColorMode
 import kotlinx.coroutines.flow.drop
 
@@ -31,11 +30,9 @@ fun App(
         snapshotFlow { colorMode }.drop(1).collect { currentOnColorModeChange(it) }
     }
 
-    AppTheme(colorMode = colorMode) {
-        AppContent(
-            padding = padding,
-            colorMode = colorMode,
-            onColorModeChange = { colorMode = it },
-        )
-    }
+    AppContent(
+        padding = padding,
+        colorMode = colorMode,
+        onColorModeChange = { colorMode = it },
+    )
 }

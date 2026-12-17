@@ -23,7 +23,10 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /** Reqable 官网。链接点了走系统默认浏览器（`LinkAnnotation.Url` 最终走 `LocalUriHandler`）。 */
 private const val REQABLE_URL = "https://reqable.com"
@@ -78,7 +81,8 @@ fun CookieGuideDialog(
         )
     }
 
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "如何获取 Cookie",
         onDismissRequest = onGoGet,
@@ -111,15 +115,17 @@ fun CookieGuideDialog(
                     .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
-                    text = "先去获取",
+                GlassDialogButton(
+                    role = GlassDialogButtonRole.Normal,
                     onClick = onGoGet,
                     modifier = Modifier.weight(1f),
-                )
-                Button(
+                ) {
+                    Text("先去获取")
+                }
+                GlassDialogButton(
                     onClick = onAlreadyHave,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    role = GlassDialogButtonRole.Primary,
                 ) {
                     Text("我已知悉")
                 }

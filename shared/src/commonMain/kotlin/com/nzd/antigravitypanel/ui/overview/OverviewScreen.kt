@@ -24,7 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,7 +44,13 @@ import com.nzd.antigravitypanel.domain.soonestActivities
 import com.nzd.antigravitypanel.ui.build.BuildPlanCard
 import com.nzd.antigravitypanel.ui.component.ActivityRow
 import com.nzd.antigravitypanel.ui.component.InfoGrid
+import com.nzd.antigravitypanel.ui.component.GlassMenuLayer
+import com.nzd.antigravitypanel.ui.component.GlassPopupMenuItems
 import com.nzd.antigravitypanel.ui.component.InfoText
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import com.nzd.antigravitypanel.ui.component.rememberGlassMenuState
+import top.yukonga.miuix.kmp.glass.GlassPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import com.nzd.antigravitypanel.ui.component.StatCard
 import com.nzd.antigravitypanel.ui.component.statusGlyphPainter
 import com.nzd.antigravitypanel.ui.format.formatCompact
@@ -57,21 +66,23 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.popup.OverlayDropdownPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /**
  * 概览页。布局照 HyperIsland 的 `OverviewPage`：
@@ -120,6 +131,10 @@ fun OverviewScreen(
     // 积分单位：概览近五场这一格要不要折成万
     val scoreWanTargets by userSettings.scoreWanTargets.collectAsState()
     val scoreUseWan = ScoreUnitTarget.OVERVIEW_RECENT in scoreWanTargets
+
+    // 「概览页隐藏除小程序外的签到」。纯展示：三块签到照样请求、照样自动领，
+    // 只是不在这张卡里占三行；二级页不受影响（那边不接这个开关）。
+    val hideExtraSignIn by userSettings.hideOverviewExtraSignIn.collectAsState()
 
     val recent = state.recent
 
@@ -217,6 +232,7 @@ fun OverviewScreen(
                 supercoreBound = supercoreState.bound,
                 supercoreError = supercoreState.error,
                 supercoreLoading = supercoreState.loading,
+                hideExtraSignIn = hideExtraSignIn,
                 onClick = onOpenSignIn,
             )
         }
@@ -316,7 +332,8 @@ fun OverviewScreen(
     }
 
     selectedEvent?.let { event ->
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = event.title,
             onDismissRequest = { selectedEvent = null },
@@ -335,7 +352,7 @@ fun OverviewScreen(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                Button(
+                GlassDialogButton(
                     modifier = Modifier
                         .padding(top = 16.dp)
                         .fillMaxWidth(),
@@ -406,7 +423,7 @@ private fun MoreActivitiesRow(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Icon(
-                imageVector = MiuixIcons.ChevronForward,
+                imageVector = MiuixIcons.Symbol.ChevronForward.imageVector,
                 contentDescription = null,
                 modifier = Modifier.padding(start = 6.dp).size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -434,7 +451,10 @@ private fun StatusGrid(
     onOpenAccountDetail: () -> Unit,
     onModeChange: (OverviewMode) -> Unit,
 ) {
-    var modeMenu by remember { mutableStateOf(false) }
+    val modeMenuState = rememberGlassMenuState()
+    val dismissModeMenu = remember(modeMenuState) { modeMenuState::dismiss }
+    var modeAnchorBounds by remember { mutableStateOf(Rect.Zero) }
+    val modeBackdrop = LocalPageBackdrop.current
     val modeEntries = remember(mode, onModeChange) {
         listOf(
             DropdownEntry(
@@ -442,14 +462,24 @@ private fun StatusGrid(
                     DropdownItem(
                         text = candidate.label,
                         selected = candidate == mode,
-                        onClick = {
-                            onModeChange(candidate)
-                            modeMenu = false
-                        },
+                        onClick = { onModeChange(candidate) },
                     )
                 },
             ),
         )
+    }
+    // 0.9.5 的 Glass 列表弹层：经根宿主渲染，锚在下面那张「总局数」卡片上
+    // （对齐沿用原来的右缘/下方展开；左上对齐读起来更顺，卡片在左半栏）。
+    GlassMenuLayer(modeMenuState) {
+        GlassPopup(
+            show = modeMenuState.isOpen,
+            onDismissRequest = dismissModeMenu,
+            anchorBounds = modeAnchorBounds,
+            backdrop = modeBackdrop,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            GlassPopupMenuItems(entries = modeEntries, dismiss = dismissModeMenu)
+        }
     }
 
     val height = 168.dp
@@ -473,8 +503,7 @@ private fun StatusGrid(
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 下拉要锚在卡片上，所以套一层 Box：Miuix 的 popup 是拿"调用处的父布局"
-            // 当锚点的，直接写在 Column 里会锚到整个右半栏。
+            // 模式卡片（点击弹 GlassPopup 切「总局数」的口径）。
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -496,17 +525,10 @@ private fun StatusGrid(
                     } else {
                         MiuixTheme.colorScheme.onSurface
                     },
-                    modifier = Modifier.fillMaxSize(),
-                    onClick = { modeMenu = true },
-                )
-                OverlayDropdownPopup(
-                    entries = modeEntries,
-                    show = modeMenu,
-                    onDismiss = { modeMenu = false },
-                    onDismissFinished = { modeMenu = false },
-                    maxHeight = 320.dp,
-                    dropdownColors = DropdownDefaults.dropdownColors(),
-                    renderInRootScaffold = true,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { modeAnchorBounds = it.boundsInWindow() },
+                    onClick = { modeMenuState.open() },
                 )
             }
             StatCard(

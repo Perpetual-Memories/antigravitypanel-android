@@ -30,10 +30,13 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import com.nzd.antigravitypanel.ui.component.imageVector
 
 /**
  * 概览页的签到卡。点开进二级页看明细。
@@ -43,6 +46,9 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
  * - 这一轮拉失败：红叉
  * - 拿到了但今天没签 / 每日任务奖励还没领 / 没登录：灰叉
  * - 拿到了且签到和奖励都办完：打勾
+ *
+ * 另外三行**不是恒显示的**：没加凭证的那一行、以及当期活动已经打完的超核，
+ * 在概览里自动收起（见卡片正文里的判断）。凭证过期不在收起之列 —— 那是要你去修的。
  */
 @Composable
 fun SignInCard(
@@ -70,6 +76,13 @@ fun SignInCard(
     supercoreBound: Boolean,
     supercoreError: String? = null,
     supercoreLoading: Boolean = false,
+    /**
+     * 只留「小程序活动中心签到」一行（设置 → 外观 → 概览页隐藏除小程序外的签到）。
+     *
+     * ⚠️ 纯展示过滤：那三块照样请求、照样自动领，只是不在概览占三行；
+     * 二级页「每日签到」不接这个参数，照旧全部显示。
+     */
+    hideExtraSignIn: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -122,64 +135,89 @@ fun SignInCard(
                 },
             )
 
-            // 分隔线用一块 1dp 的方块画：项目没引入 material3，
-            // 而 androidx.compose.material3 在 CMP 工程里根本不存在
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MiuixTheme.colorScheme.surfaceVariant),
-            )
-
-            QqSignInRow(
-                status = qqStatus,
-                available = qqAvailable,
-                bound = qqBound,
-                loading = qqLoading,
-                error = qqError,
-            )
-
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MiuixTheme.colorScheme.surfaceVariant),
-            )
-
-            XinyueSignInRow(
-                status = xinyueStatus,
-                available = xinyueAvailable,
-                bound = xinyueBound,
-                loading = xinyueLoading,
-                error = xinyueError,
-            )
-
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MiuixTheme.colorScheme.surfaceVariant),
-            )
-
-            SupercoreSignInRow(
-                status = supercoreStatus,
-                available = supercoreAvailable,
-                bound = supercoreBound,
-                loading = supercoreLoading,
-                error = supercoreError,
-            )
+            // 下面三块是另外三套凭证（QQ / 心悦 / 超核）。设置里可以要求概览只留
+            // 小程序那一行 —— 收起的是**展示**，请求和自动领取一个都不少，
+            // 二级页也照旧全部显示。
+            //
+            // ⚠️ 另外两条自动收起的规则（2026-12-03 用户要求）：
+            // - **没加凭证就不占位置**：概览是"今天还要办什么"的清单，
+            //   没配过的东西在这儿天天挂着一个红叉，只会训练用户无视整张卡。
+            // - **超核的当期活动打完了也收起**（`periodComplete`：签到领满 + 任务领完 +
+            //   抽奖次数用光）：那一期已经没事可做，留在概览里就是个永远打勾的僵尸行。
+            // - **超核活动被服务端判了「已结束」也收起**（`ended`，ret=40004）：这时候
+            //   签到 flow 全都没了，留着只会是一行红叉 + 一句"活动已结束"。
+            //
+            // ⚠️ 但**凭证过期照常显示**：那不是"没这东西"，是"你配了、现在要重新抓一次"，
+            // 藏起来等于让人忘了去修。判据只看 `bound`（凭证在不在），不看拉取结果。
+            val showQq = qqBound
+            val showXinyue = xinyueBound
+            val showSupercore = supercoreBound && !supercoreStatus.periodComplete &&
+                !supercoreStatus.ended
+            if (!hideExtraSignIn && (showQq || showXinyue || showSupercore)) {
+                // 每一行前面都画一条分隔线 —— 第一行那条是把它和上面的小程序签到隔开。
+                // 写死三条会在收起某一行之后留下一条孤零零的横线，所以跟着可见行走。
+                if (showQq) {
+                    SignInRowDivider()
+                    QqSignInRow(
+                        status = qqStatus,
+                        available = qqAvailable,
+                        bound = qqBound,
+                        loading = qqLoading,
+                        error = qqError,
+                    )
+                }
+                if (showXinyue) {
+                    SignInRowDivider()
+                    XinyueSignInRow(
+                        status = xinyueStatus,
+                        available = xinyueAvailable,
+                        bound = xinyueBound,
+                        loading = xinyueLoading,
+                        error = xinyueError,
+                    )
+                }
+                if (showSupercore) {
+                    SignInRowDivider()
+                    SupercoreSignInRow(
+                        status = supercoreStatus,
+                        available = supercoreAvailable,
+                        bound = supercoreBound,
+                        loading = supercoreLoading,
+                        error = supercoreError,
+                    )
+                }
+            }
         }
     }
 }
 
 /**
+ * 卡片里两行签到之间的分隔线。
+ *
+ * 用一块 1dp 的方块画：项目没引入 material3，
+ * 而 androidx.compose.material3 在 CMP 工程里根本不存在。
+ */
+@Composable
+private fun SignInRowDivider() {
+    Box(
+        modifier = Modifier
+            .padding(vertical = 12.dp)
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(MiuixTheme.colorScheme.surfaceVariant),
+    )
+}
+
+/**
  * 卡片里「超核组队活动」那一行。
  *
- * 打勾的条件比另三行多一条：签到和任务**都要办完**。这块的签到是"领第 N 天奖励"，
- * 任务积分不领就没有抽奖次数，两件事一起才算今天的活干完了。
+ * 这块有两种"办完"，因为签到是**按期的**（9 天领完就没了），另外两件是按天的：
+ * - **签到打满之后**（`signDone`）：服务端不再下发签到 flow，「今天已签到」这个推断
+ *   永远不会成立，所以当天进度改看 `settledToday` —— 今天这一轮「领积分 + 抽奖」
+ *   跑完了就打勾。再拿 `signedToday` 当判据会变成一个永不消失的假待办。
+ * - **当期活动已完成**（`periodComplete`：签到打满 + 任务领完 + 抽奖用光）：
+ *   一直打勾，文案换成「当期活动已完成」。它按"期"算，所以不看缓存跨天、
+ *   也不因为某一轮刷新失败就撤掉 —— 直到新一期开始或用户重新导入凭证。
  */
 @Composable
 private fun SupercoreSignInRow(
@@ -189,9 +227,14 @@ private fun SupercoreSignInRow(
     loading: Boolean,
     error: String?,
 ) {
-    val failed = error != null
-    val done = available && !failed && !status.stale && !status.notStarted &&
-        status.signedToday && status.tasksDone
+    val periodDone = available && !status.notStarted && status.periodComplete
+    // 已完成的那一期不该被一次网络抖动打回"失败"
+    val failed = error != null && !periodDone
+    val done = periodDone || (
+        available && !failed && !status.stale && !status.notStarted &&
+            status.tasksDone &&
+            if (status.signDone) status.settledToday else status.signedToday
+        )
     // 活动还没开始时不转圈：那不是"正在签到"，是"今天没这回事"。
     val phase = when {
         failed -> SignInRowState.Failed
@@ -347,12 +390,15 @@ private fun XinyueSignInRow(
  *   红色是这套卡片里唯一的"还差一步"信号（具体的失败原因由下面那行小字说）。
  * - [SignInRowState.Done]：绿勾。
  *
- * ⚠️ 两颗图标都用 **Demibold** 字重（`MiuixIcons.Demibold.*`）：默认那档在 18dp 上
+ * ⚠️ 两颗图标都用 **Demibold** 字重（`toImageVector(weight = SymbolWeights.Demibold)`）：默认那档在 18dp 上
  * 笔画偏细，和旁边 15sp Medium 的标题摆在一起显得发虚。
  *
  * ⚠️ 转圈那颗的轨道色设成透明：18dp 的环上再叠一圈 `secondaryContainer`，
  * 看起来像一颗实心圆环，反而看不出在转。
  */
+private val demiboldCloseIcon = MiuixIcons.Symbol.Close1.toImageVector(weight = SymbolWeights.Demibold)
+private val demiboldOkIcon = MiuixIcons.Symbol.Ok.toImageVector(weight = SymbolWeights.Demibold)
+
 @Composable
 private fun SignInStateIcon(state: SignInRowState) {
     when (state) {
@@ -366,13 +412,13 @@ private fun SignInStateIcon(state: SignInRowState) {
             size = 18.dp,
         )
         SignInRowState.Failed, SignInRowState.Pending -> Icon(
-            imageVector = MiuixIcons.Demibold.Close,
+            imageVector = demiboldCloseIcon,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.error,
         )
         SignInRowState.Done -> Icon(
-            imageVector = MiuixIcons.Demibold.Ok,
+            imageVector = demiboldOkIcon,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = signInAccentColor(),
@@ -416,7 +462,9 @@ internal fun qqSummaryText(
 /**
  * 超核那行的副标题。
  *
- * 「还没开始」优先于数字：活动没开时服务端也会给一份 holdList（所有 remain 都是 1），
+ * 「当期活动已完成」排在最前面：签到打满 + 抽奖用光之后这一期就结束了，
+ * 这个结论按"期"算、不按"天"算，所以 cross-day / 这一轮没拉成功都不该把它换掉。
+ * 后面的「还没开始」其次：活动没开时服务端也会给一份 holdList（所有 remain 都是 1），
  * 照着念会变成"签到 0/9、可领"，那是假话。
  */
 internal fun supercoreSummaryText(
@@ -427,6 +475,7 @@ internal fun supercoreSummaryText(
     error: String? = null,
 ): String {
     if (!bound) return "需要活动网址和凭证"
+    if (status.periodComplete) return "当期活动已完成"
     if (error != null) return "这一轮没拉到：${error.take(28)}"
     if (status.notStarted) return status.message.ifBlank { "活动还没开始" }.take(30)
     if (!available) return if (loading) "正在确认今天的状态…" else "还没拿到，点开看看"
@@ -442,7 +491,9 @@ internal fun supercoreSummaryText(
         }
     }
     if (parts.isEmpty()) return "暂时拿不到活动数据"
-    val prefix = if (status.signedToday) "今天已签到 · " else ""
+    // 签到打满之后就没有"今天已签到"这回事了（服务端不再下发签到 flow），
+    // 别再拼那个前缀；剩下的活是领积分和抽奖，数字部分已经说清楚。
+    val prefix = if (status.signedToday && !status.signDone) "今天已签到 · " else ""
     return prefix + parts.joinToString(" · ")
 }
 

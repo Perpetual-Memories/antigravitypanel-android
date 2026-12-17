@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.data.credential.SavedAccount
@@ -42,13 +43,17 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Scan
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.icon.symbol.Import
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 
 /**
  * 本机账号列表与添加账号共用一张弹层。
@@ -84,15 +89,19 @@ fun AccountManagerSheet(
         }
     }
 
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = if (adding) "添加账号" else "多账号管理",
+        // 0.9.5 的 GlassBottomSheet 默认 insideMargin 只有横向 12dp（旧 OverlayBottomSheet 是 24dp），
+        // 不显式给的话「添加账号」按钮和账号卡会几乎贴到屏幕边；按旧观感恢复左右 24dp，纵向仍由内容自己垫。
+        insideMargin = DpSize(24.dp, 0.dp),
         allowDismiss = !saving,
         startAction = {
             if (adding) {
                 IconButton(onClick = { pickHar() }, enabled = !saving) {
                     Icon(
-                        imageVector = MiuixIcons.Import,
+                        imageVector = MiuixIcons.Symbol.Import.imageVector,
                         contentDescription = "从 HAR 文件导入 Cookie",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
@@ -103,7 +112,7 @@ fun AccountManagerSheet(
             if (adding) {
                 IconButton(onClick = onScanClick, enabled = !saving) {
                     Icon(
-                        imageVector = MiuixIcons.Scan,
+                        imageVector = MiuixIcons.Symbol.Scan.imageVector,
                         contentDescription = "扫码添加账号",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
@@ -111,7 +120,7 @@ fun AccountManagerSheet(
             }
         },
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -127,7 +136,7 @@ fun AccountManagerSheet(
         ) {
             if (adding) {
                 AddAccountHint()
-                TextField(
+                GlassTextField(
                     state = cookieState,
                     label = "Cookie",
                     modifier = Modifier.fillMaxWidth(),
@@ -143,7 +152,7 @@ fun AccountManagerSheet(
                                 CircularProgressIndicator(progress = null, size = 20.dp, strokeWidth = 2.dp)
                             } else {
                                 Icon(
-                                    imageVector = MiuixIcons.Ok,
+                                    imageVector = MiuixIcons.Symbol.Ok.imageVector,
                                     contentDescription = "保存并添加账号",
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
@@ -204,14 +213,15 @@ private fun SavedAccountRow(
     val credential = remember(account.cookieRaw) {
         runCatching { parseNzCookie(account.cookieRaw) }.getOrNull()
     }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
         insideMargin = androidx.compose.foundation.layout.PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(
+        colors = GlassCardDefaults.colors(
             color = if (active) {
                 MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
             } else {
-                MiuixTheme.colorScheme.surfaceContainer
+                GlassCardDefaults.color()
             },
         ),
         showIndication = !active,
@@ -257,9 +267,10 @@ private fun SavedAccountRow(
 @Composable
 private fun AddAccountHint() {
     val dark = isInDarkTheme()
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
+        cornerRadius = 16.dp,
+        colors = GlassCardDefaults.colors(
             color = if (dark) Color(0xFF3A2D12) else Color(0xFFFFF3D6),
         ),
     ) {

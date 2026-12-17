@@ -31,8 +31,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.nzd.antigravitypanel.ui.component.imageVector
 
 private val YYB_QR_CARD_SIZE = 248.dp
 
@@ -56,7 +57,7 @@ fun YybQrLoginScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    imageVector = MiuixIcons.Back,
+                    imageVector = MiuixIcons.Symbol.Back.imageVector,
                     contentDescription = "返回",
                     tint = MiuixTheme.colorScheme.onBackground,
                     modifier = Modifier.size(22.dp),

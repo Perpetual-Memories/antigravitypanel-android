@@ -16,23 +16,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
-import com.nzd.antigravitypanel.ui.component.TopBarGlassBackButton
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
 import com.nzd.antigravitypanel.ui.component.openUrl
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Link
+import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import com.nzd.antigravitypanel.ui.component.GlassBackButton
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import com.nzd.antigravitypanel.ui.component.rememberTopBarOverlap
+import com.nzd.antigravitypanel.ui.component.overScrollTopAppBar
+import androidx.compose.runtime.getValue
 
 /**
  * 引用的三级页（设置 → 关于 → 引用）。
@@ -47,37 +48,26 @@ internal fun ReferencesScreen(
     liquidGlassEnabled: Boolean = true,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    // 引用页条目少、整页装得下，压根滚不动 —— 所以列表必须挂 `.overScrollVertical()`：
+    // 引用页条目少、整页装得下，压根滚不动 —— 所以列表必须挂 `.overScrollTopAppBar(scrollBehavior)`：
     // 玻璃显隐的**第二条**判据是「停在顶部 + 向下回弹」（见 ScrollDrivenGlass 的
     // glassShouldShow），没有 overscroll 的话短页面上返回键永远是个没样式的箭头。
     // 这是 NexioSchedule 的做法（它的「更新设置」页同样是短页面）。
     val listState = rememberLazyListState()
-    // 返回键那颗玻璃画在顶栏**外面**那层（顶栏自带 clipToBounds 会裁掉阴影），
-    // 槽位里只留一个占位撑住标题，位置由它上报。
-    val backGlassAnchor = remember { TopBarGlassAnchor() }
+    val topBarOverlap by rememberTopBarOverlap(listState, scrollBehavior)
 
     BarBlurHost(enabled = liquidGlassEnabled) {
+        val pageBackdrop = LocalPageBackdrop.current
         Scaffold(
             topBar = {
-                BlurredBar(
-                    topGradient = true,
-                    startGlassAnchor = backGlassAnchor,
-                    startGlass = {
-                        TopBarGlassBackButton(
-                            onBack = onBack,
-                            scrollBehavior = scrollBehavior,
-                        )
-                    },
-                ) {
-                    SmallTopAppBar(
-                        title = "引用",
-                        color = Color.Transparent,
-                        scrollBehavior = scrollBehavior,
-                        navigationIcon = {
-                            TopBarGlassPlaceholder(backGlassAnchor)
-                        },
-                    )
-                }
+                GlassTopAppBar(
+                    title = "引用",
+                    isContentScrolled = topBarOverlap,
+                    backdrop = pageBackdrop,
+                    progressiveBlur = pageBackdrop != null,
+                    expandable = false,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { GlassBackButton(onBack = onBack) },
+                )
             },
         ) { innerPadding ->
             BarBackdropContent(modifier = Modifier.fillMaxSize()) {
@@ -85,7 +75,7 @@ internal fun ReferencesScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .overScrollVertical()
+                        .overScrollTopAppBar(scrollBehavior)
                         // 甩到列表顶 / 底时的一记轻振动（NexioSchedule 同款）
                         .scrollEndHaptic()
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -115,7 +105,7 @@ internal fun ReferencesScreen(
                                 AboutAction(
                                     title = project.title,
                                     summary = project.summary,
-                                    endIcon = MiuixIcons.Link,
+                                    endIcon = MiuixIcons.Symbol.Link.imageVector,
                                     endIconSize = 26.dp,
                                 ) { openUrl(project.url) }
                             }

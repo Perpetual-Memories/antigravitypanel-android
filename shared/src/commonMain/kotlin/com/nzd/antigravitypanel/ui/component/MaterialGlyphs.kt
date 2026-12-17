@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
  * 项目里用到的几个 Material 图标（filled）。
  *
  * ⚠️ **为什么不加 `material-icons-extended` 依赖**：
- * 那一包是几千个图标，dex 直接涨好几 MB，而我们只用到六个。
+ * 那一包是几千个图标，dex 直接涨好几 MB，而我们只用到几个。
  * 这里把 path 本身抄出来，和 [com.nzd.antigravitypanel.ui.wiki.AutoStoriesIcon] 同一个思路。
  *
  * 路径不是手写的：从本机 Gradle 缓存里的 `material-icons-extended` 1.7.8
@@ -336,12 +336,50 @@ object MaterialGlyphs {
             curveToRelative(0f, -6.627f, -5.373f, -12f, -12f, -12f)
         }
     }
+
+    /**
+     * `history`：带逆时针回拨箭头的时钟。地图分布顶栏的「掉落记录」入口。
+     *
+     * 和别的成员一样是 24dp 实心口径。两个子路径（外圈+箭头 / 指针）必须写在
+     * **同一个 `.path {}` 里**：Compose 的每个 path 各自独立填充，拆开的话
+     * 非零环绕规则只在单条 path 内生效，指针那块会被外圈吞掉。
+     */
+    val History: ImageVector by lazy {
+        buildMaterialIcon("History") {
+            // ---- 外圈 + 左侧回拨箭头 ----
+            moveTo(13f, 3f)
+            curveToRelative(-4.97f, 0f, -9f, 4.03f, -9f, 9f)
+            horizontalLineTo(1f)
+            lineToRelative(3.89f, 3.89f)
+            lineToRelative(0.07f, 0.14f)
+            lineTo(9f, 12f)
+            horizontalLineTo(6f)
+            curveToRelative(0f, -3.87f, 3.13f, -7f, 7f, -7f)
+            reflectiveCurveToRelative(7f, 3.13f, 7f, 7f)
+            reflectiveCurveToRelative(-3.13f, 7f, -7f, 7f)
+            curveToRelative(-1.93f, 0f, -3.68f, -0.79f, -4.94f, -2.06f)
+            lineToRelative(-1.42f, 1.42f)
+            curveTo(8.27f, 19.99f, 10.51f, 21f, 13f, 21f)
+            curveToRelative(4.97f, 0f, 9f, -4.03f, 9f, -9f)
+            reflectiveCurveToRelative(-4.03f, -9f, -9f, -9f)
+            close()
+            // ---- 指针 ----
+            moveToRelative(-1f, 5f)
+            verticalLineToRelative(5f)
+            lineToRelative(4.28f, 2.54f)
+            lineToRelative(0.72f, -1.21f)
+            lineToRelative(-3.5f, -2.08f)
+            verticalLineTo(8f)
+            horizontalLineTo(12f)
+            close()
+        }
+    }
 }
 
 /**
  * 24dp / 24 视口的实心图标骨架。
  *
- * 六个图标都是同一个口径（Material 的默认规格），单独抽出来免得每处都抄一遍
+ * 这些图标都是同一个口径（Material 的默认 24dp 规格），单独抽出来免得每处都抄一遍
  * 四种 dp 参数；`name` 只影响调试时 toString 的输出。
  */
 private fun buildMaterialIcon(

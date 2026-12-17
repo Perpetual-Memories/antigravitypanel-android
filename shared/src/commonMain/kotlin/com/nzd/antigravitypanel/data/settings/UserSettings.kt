@@ -19,6 +19,42 @@ class UserSettings(
     private val _colorMode = MutableStateFlow(DEFAULT_COLOR_MODE)
     val colorMode: StateFlow<Int> = _colorMode.asStateFlow()
 
+    /** 主题设置：强调色（ARGB，0 = 默认）。 */
+    private val _keyColor = MutableStateFlow(DEFAULT_KEY_COLOR)
+    val keyColor: StateFlow<Int> = _keyColor.asStateFlow()
+
+    /** 主题设置：色彩风格（miuix `ThemePaletteStyle` 序号）。 */
+    private val _paletteStyle = MutableStateFlow(DEFAULT_PALETTE_STYLE)
+    val paletteStyle: StateFlow<Int> = _paletteStyle.asStateFlow()
+
+    /** 主题设置：色彩标准（miuix `ThemeColorSpec` 序号）。 */
+    private val _colorSpec = MutableStateFlow(DEFAULT_COLOR_SPEC)
+    val colorSpec: StateFlow<Int> = _colorSpec.asStateFlow()
+
+    /** 主题设置：纯黑背景（仅 Monet + 深色时生效）。 */
+    private val _pureBlackBackground = MutableStateFlow(false)
+    val pureBlackBackground: StateFlow<Boolean> = _pureBlackBackground.asStateFlow()
+
+    /** 界面缩放（0.8–1.1，默认 1.0）。 */
+    private val _pageScale = MutableStateFlow(DEFAULT_PAGE_SCALE)
+    val pageScale: StateFlow<Float> = _pageScale.asStateFlow()
+
+    /** 预测性返回手势开关，默认开。 */
+    private val _predictiveBackEnabled = MutableStateFlow(true)
+    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
+
+    /**
+     * 模糊总开关（设置 → 主题设置 → 界面 → 模糊），默认开。
+     *
+     * 关掉后顶栏 / 底栏 / 弹窗的玻璃都退化成纯色表面；引导的基础设置页也会改它。
+     */
+    private val _blurEnabled = MutableStateFlow(DEFAULT_BLUR_ENABLED)
+    val blurEnabled: StateFlow<Boolean> = _blurEnabled.asStateFlow()
+
+    /** 页面切换手势模式：0 = 默认，1 = 跨轴拦截。 */
+    private val _pagerGestureMode = MutableStateFlow(DEFAULT_PAGER_GESTURE_MODE)
+    val pagerGestureMode: StateFlow<Int> = _pagerGestureMode.asStateFlow()
+
     private val _autoRefreshMinutes = MutableStateFlow(DEFAULT_AUTO_REFRESH_MINUTES)
     val autoRefreshMinutes: StateFlow<Int> = _autoRefreshMinutes.asStateFlow()
 
@@ -73,6 +109,16 @@ class UserSettings(
     val topBarAccount: StateFlow<Boolean> = _topBarAccount.asStateFlow()
 
     /**
+     * 「概览页隐藏除小程序外的签到」（设置 → 外观）。默认**关**。
+     *
+     * 开着时概览那张每日签到卡只留「小程序活动中心签到」一行，
+     * QQ 周签到 / 悦享卡 / 超核组队那三行不摆 —— 它们仍然照常请求、照常自动领，
+     * 只是不在概览占地方；二级页「每日签到」照旧全部显示。
+     */
+    private val _hideOverviewExtraSignIn = MutableStateFlow(DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN)
+    val hideOverviewExtraSignIn: StateFlow<Boolean> = _hideOverviewExtraSignIn.asStateFlow()
+
+    /**
      * 「用综合分替换经济转化」（设置 → 实验性功能）。默认**开**。
      *
      * 综合分把「伤害占比」和「按金币档位修正过的效率」合成一个 0~1 的数，
@@ -89,6 +135,16 @@ class UserSettings(
      */
     private val _scoreWanTargets = MutableStateFlow(ScoreUnitTarget.DEFAULT)
     val scoreWanTargets: StateFlow<Set<ScoreUnitTarget>> = _scoreWanTargets.asStateFlow()
+
+    /**
+     * 「在历史战绩页隐藏机甲战对局」（设置 → 数据）。默认**开**。
+     *
+     * 机甲局不进统计口径，但场次一点不少（一场十个人、局数还很密），
+     * 混在历史列表里会把猎场 / 塔防顶到很远的地方 —— 所以默认就不显示。
+     * **只影响历史战绩那一页的列表**：概览页今日机甲战卡片、每日简报照旧统计。
+     */
+    private val _hideMechaMatches = MutableStateFlow(DEFAULT_HIDE_MECHA_MATCHES)
+    val hideMechaMatches: StateFlow<Boolean> = _hideMechaMatches.asStateFlow()
 
     /**
      * 「代理模式（暂停官方同步）」（设置 → 实验性功能）。默认**关**。
@@ -140,6 +196,20 @@ class UserSettings(
         _colorMode.value = store.read(StoreKey.COLOR_MODE)?.toIntOrNull()
             ?.takeIf { it in COLOR_MODE_OPTIONS } ?: DEFAULT_COLOR_MODE
 
+        _keyColor.value = store.read(StoreKey.THEME_KEY_COLOR)?.toIntOrNull() ?: DEFAULT_KEY_COLOR
+        _paletteStyle.value = store.read(StoreKey.THEME_PALETTE_STYLE)?.toIntOrNull()
+            ?.takeIf { it in 0..9 } ?: DEFAULT_PALETTE_STYLE
+        _colorSpec.value = store.read(StoreKey.THEME_COLOR_SPEC)?.toIntOrNull()
+            ?.takeIf { it in 0..1 } ?: DEFAULT_COLOR_SPEC
+        _pureBlackBackground.value = store.read(StoreKey.THEME_PURE_BLACK) == "1"
+        _pageScale.value = store.read(StoreKey.PAGE_SCALE)?.toFloatOrNull()
+            ?.takeIf { it in 0.8f..1.1f } ?: DEFAULT_PAGE_SCALE
+        _predictiveBackEnabled.value = store.read(StoreKey.PREDICTIVE_BACK_ENABLED) != "0"
+        // 默认开，所以判"关"而不是判"开"：没写过这个键时结果是 true
+        _blurEnabled.value = store.read(StoreKey.BLUR_ENABLED) != "0"
+        _pagerGestureMode.value = store.read(StoreKey.PAGER_GESTURE_MODE)?.toIntOrNull()
+            ?.takeIf { it in 0..1 } ?: DEFAULT_PAGER_GESTURE_MODE
+
         _autoRefreshMinutes.value = store.read(StoreKey.AUTO_REFRESH_MINUTES)?.toIntOrNull()
             ?.takeIf { it in AUTO_REFRESH_OPTIONS } ?: DEFAULT_AUTO_REFRESH_MINUTES
 
@@ -161,9 +231,15 @@ class UserSettings(
 
         _topBarAccount.value = store.read(StoreKey.TOP_BAR_ACCOUNT) != "0"
 
+        // 默认关，所以只认 "1"
+        _hideOverviewExtraSignIn.value = store.read(StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN) == "1"
+
         _compositeScore.value = store.read(StoreKey.COMPOSITE_SCORE) != "0"
 
         _scoreWanTargets.value = ScoreUnitTarget.decode(store.read(StoreKey.SCORE_WAN_TARGETS))
+
+        // 默认开，所以判"关"而不是判"开"
+        _hideMechaMatches.value = store.read(StoreKey.HIDE_MECHA_IN_HISTORY) != "0"
 
         // 代理模式的一次性标记：读到就**消费**掉（先置 skip 再清键，中间没有挂起点，
         // 不会被重入切开）。之后这次进程里开关一律显示关，但这一轮自动签到被跳过。
@@ -182,6 +258,51 @@ class UserSettings(
         val value = mode.takeIf { it in COLOR_MODE_OPTIONS } ?: DEFAULT_COLOR_MODE
         store.write(StoreKey.COLOR_MODE, value.toString())
         _colorMode.value = value
+    }
+
+    suspend fun setKeyColor(argb: Int) {
+        store.write(StoreKey.THEME_KEY_COLOR, argb.toString())
+        _keyColor.value = argb
+    }
+
+    suspend fun setPaletteStyle(style: Int) {
+        val value = style.takeIf { it in 0..9 } ?: DEFAULT_PALETTE_STYLE
+        store.write(StoreKey.THEME_PALETTE_STYLE, value.toString())
+        _paletteStyle.value = value
+    }
+
+    suspend fun setColorSpec(spec: Int) {
+        val value = spec.takeIf { it in 0..1 } ?: DEFAULT_COLOR_SPEC
+        store.write(StoreKey.THEME_COLOR_SPEC, value.toString())
+        _colorSpec.value = value
+    }
+
+    suspend fun setPureBlackBackground(enabled: Boolean) {
+        store.write(StoreKey.THEME_PURE_BLACK, if (enabled) "1" else "0")
+        _pureBlackBackground.value = enabled
+    }
+
+    suspend fun setPageScale(scale: Float) {
+        val value = scale.takeIf { it in 0.8f..1.1f } ?: DEFAULT_PAGE_SCALE
+        store.write(StoreKey.PAGE_SCALE, value.toString())
+        _pageScale.value = value
+    }
+
+    suspend fun setPredictiveBackEnabled(enabled: Boolean) {
+        store.write(StoreKey.PREDICTIVE_BACK_ENABLED, if (enabled) "1" else "0")
+        _predictiveBackEnabled.value = enabled
+    }
+
+    /** 模糊总开关。写盘 + 内存一起更新，设置页和引导的基础设置页共用。 */
+    suspend fun setBlurEnabled(enabled: Boolean) {
+        store.write(StoreKey.BLUR_ENABLED, if (enabled) "1" else "0")
+        _blurEnabled.value = enabled
+    }
+
+    suspend fun setPagerGestureMode(mode: Int) {
+        val value = mode.takeIf { it in 0..1 } ?: DEFAULT_PAGER_GESTURE_MODE
+        store.write(StoreKey.PAGER_GESTURE_MODE, value.toString())
+        _pagerGestureMode.value = value
     }
 
     suspend fun setAutoRefreshMinutes(minutes: Int) {
@@ -264,6 +385,16 @@ class UserSettings(
     }
 
     /**
+     * 「概览页隐藏除小程序外的签到」。默认关（[DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN]）。
+     *
+     * 纯展示层过滤：不拦请求、不改落盘缓存，二级页和自动领取都不受影响。
+     */
+    suspend fun setHideOverviewExtraSignIn(enabled: Boolean) {
+        store.write(StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN, if (enabled) "1" else "0")
+        _hideOverviewExtraSignIn.value = enabled
+    }
+
+    /**
      * 「用综合分替换经济转化」。默认开（[DEFAULT_COMPOSITE_SCORE]）。
      *
      * 关掉是**纯回退**：详情页那一格回到 Boss 伤害 ÷ 金币的比值，长按也不再弹算式。
@@ -282,6 +413,16 @@ class UserSettings(
     suspend fun setScoreWanTargets(targets: Set<ScoreUnitTarget>) {
         store.write(StoreKey.SCORE_WAN_TARGETS, ScoreUnitTarget.encode(targets))
         _scoreWanTargets.value = targets
+    }
+
+    /**
+     * 「在历史战绩页隐藏机甲战对局」。默认开（[DEFAULT_HIDE_MECHA_MATCHES]）。
+     *
+     * 纯展示层过滤：不改落盘、不动统计，关掉那一页立刻恢复原样。
+     */
+    suspend fun setHideMechaMatches(enabled: Boolean) {
+        store.write(StoreKey.HIDE_MECHA_IN_HISTORY, if (enabled) "1" else "0")
+        _hideMechaMatches.value = enabled
     }
 
     /**
@@ -321,6 +462,14 @@ class UserSettings(
         val COLOR_MODE_OPTIONS = 0..5
         const val DEFAULT_COLOR_MODE = 0
 
+        /** 主题设置默认值：强调色默认（0）、色彩风格 TonalSpot、色彩标准 Spec2021、纯黑关。 */
+        const val DEFAULT_KEY_COLOR = 0
+        const val DEFAULT_PALETTE_STYLE = 0
+        const val DEFAULT_COLOR_SPEC = 0
+        const val DEFAULT_BLUR_ENABLED = true
+        const val DEFAULT_PAGE_SCALE = com.nzd.antigravitypanel.ui.theme.DEFAULT_PAGE_SCALE
+        const val DEFAULT_PAGER_GESTURE_MODE = 0
+
         /**
          * 自动刷新间隔（分钟）。[ON_OPEN] 表示"每次打开时刷新"，不注册任何周期任务——
          * Android 的后台管理越来越严，常驻周期任务在没有自启动权限时基本不生效。
@@ -353,8 +502,14 @@ class UserSettings(
         /** 「概览页顶栏显示账号信息」默认开，理由见 [setTopBarAccount]。 */
         const val DEFAULT_TOP_BAR_ACCOUNT = true
 
+        /** 「概览页隐藏除小程序外的签到」默认**关**，理由见 [setHideOverviewExtraSignIn]。 */
+        const val DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN = false
+
         /** 综合分替换经济转化默认**开**，理由见 [setCompositeScore]。 */
         const val DEFAULT_COMPOSITE_SCORE = true
+
+        /** 「在历史战绩页隐藏机甲战对局」默认**开**，理由见 [setHideMechaMatches]。 */
+        const val DEFAULT_HIDE_MECHA_MATCHES = true
 
         fun autoRefreshLabel(minutes: Int): String = when {
             minutes <= ON_OPEN -> "每次打开时刷新"

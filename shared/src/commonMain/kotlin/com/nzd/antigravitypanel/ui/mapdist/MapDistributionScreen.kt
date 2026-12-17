@@ -60,6 +60,7 @@ import com.nzd.antigravitypanel.data.remote.dto.MapItemDto
 import com.nzd.antigravitypanel.domain.GameMode
 import com.nzd.antigravitypanel.domain.MapStatEntry
 import com.nzd.antigravitypanel.domain.difficultyRank
+import com.nzd.antigravitypanel.domain.huntScore
 import com.nzd.antigravitypanel.ui.component.CardCornerRadius
 import com.nzd.antigravitypanel.ui.component.DropFrame
 import com.nzd.antigravitypanel.ui.component.HintBlock
@@ -74,6 +75,7 @@ import top.yukonga.miuix.kmp.utils.TiltFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.pressable
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.nzd.antigravitypanel.ui.component.AppSegmentedTabRow
 
 private val MODE_TABS = listOf(GameMode.HUNT, GameMode.TOWER, GameMode.TIME_HUNT)
 
@@ -179,10 +181,10 @@ fun MapDistributionScreen(
         item(key = "tabs") {
             // 和「设置 → 外观 → 主题」二级页顶部用的是同一个 TabRow，
             // 不是带描边的 TabRowWithContour：这个页面只有三个模式，不需要描边强调
-            TabRow(
+            AppSegmentedTabRow(
                 tabs = MODE_TABS.map { it.label },
-                selectedTabIndex = MODE_TABS.indexOf(mode).coerceAtLeast(0),
-                onTabSelected = { index ->
+                selectedIndex = MODE_TABS.indexOf(mode).coerceAtLeast(0),
+                onSelect = { index ->
                     MODE_TABS.getOrNull(index)?.let(viewModel::setMode)
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -240,6 +242,8 @@ fun MapDistributionScreen(
                 MapCard(
                     entry = entry,
                     difficultyColumns = difficultyColumns,
+                    // 僵尸猎场才有积分口径；塔防 / 时空追猎的难度不在权重表里，硬算只会是一串 0
+                    showHuntScore = mode == GameMode.HUNT,
                     drops = drops[entry.mapId],
                     dropsLoaded = dropsLoaded,
                     dropError = dropError,
@@ -267,6 +271,8 @@ fun MapDistributionScreen(
 private fun MapCard(
     entry: MapStatEntry,
     difficultyColumns: List<String>,
+    /** 僵尸猎场才显示积分（英雄/炼狱/超限/折磨 加权），其它模式只显示总数。 */
+    showHuntScore: Boolean,
     drops: List<MapItemDto>?,
     dropsLoaded: Boolean,
     dropError: String?,
@@ -349,6 +355,7 @@ private fun MapCard(
                 StatFace(
                     entry = entry,
                     difficultyColumns = difficultyColumns,
+                    showHuntScore = showHuntScore,
                     collection = drops,
                 )
             } else {
@@ -418,6 +425,7 @@ private fun MapCardFace(
 private fun ColumnScope.StatFace(
     entry: MapStatEntry,
     difficultyColumns: List<String>,
+    showHuntScore: Boolean,
     collection: List<MapItemDto>?,
 ) {
     Column(
@@ -442,22 +450,58 @@ private fun ColumnScope.StatFace(
                 overflow = TextOverflow.Ellipsis,
             )
             Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${entry.total}",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                )
-                Text(
-                    // 官方口径下这个数是服务端的**通关**数（各难度一列排下来加起来正好等于它），
-                    // 和小程序 / PC 端显示的是同一个；本地兜底时是本地库里的**场次**
-                    // （含没打完和输了的），两个口径差得远，标签必须跟着变。
-                    text = if (entry.official) "总通关" else "总场次",
-                    modifier = Modifier.padding(top = 1.dp),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CardTextSecondary,
-                )
+                if (showHuntScore) {
+                    // 「总通关 / 总积分」并成一行。分数字号比总数小一档：
+                    // 分母是这张图的主指标（官方口径下各难度加起来正好等于它），
+                    // 积分是这版新加的派生值，压一点才不会两个数抢视线。
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "${entry.total}",
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "/",
+                            modifier = Modifier.padding(horizontal = 1.dp),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Black,
+                            color = CardTextSecondary,
+                        )
+                        Text(
+                            text = "${entry.huntScore()}",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Black,
+                            // 比总数略退一点，读起来仍是一个整体
+                            color = Color.White.copy(alpha = 0.92f),
+                        )
+                    }
+                    Text(
+                        // 本地兜底时左边那格是场次，标签必须跟着变；右边始终是积分
+                        text = if (entry.official) "总通关/总积分" else "总场次/总积分",
+                        modifier = Modifier.padding(top = 1.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CardTextSecondary,
+                    )
+                } else {
+                    Text(
+                        text = "${entry.total}",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                    )
+                    Text(
+                        // 官方口径下这个数是服务端的**通关**数（各难度一列排下来加起来正好等于它），
+                        // 和小程序 / PC 端显示的是同一个；本地兜底时是本地库里的**场次**
+                        // （含没打完和输了的），两个口径差得远，标签必须跟着变。
+                        text = if (entry.official) "总通关" else "总场次",
+                        modifier = Modifier.padding(top = 1.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CardTextSecondary,
+                    )
+                }
             }
         }
 

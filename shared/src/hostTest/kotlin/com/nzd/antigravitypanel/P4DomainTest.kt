@@ -32,6 +32,7 @@ import com.nzd.antigravitypanel.domain.difficultyOptions
 import com.nzd.antigravitypanel.domain.difficultyOptionsForMode
 import com.nzd.antigravitypanel.domain.difficultyRank
 import com.nzd.antigravitypanel.domain.groupMapsBySeason
+import com.nzd.antigravitypanel.domain.huntScore
 import com.nzd.antigravitypanel.domain.mergeMapStats
 import com.nzd.antigravitypanel.domain.mapNameOf
 import com.nzd.antigravitypanel.domain.modeOf
@@ -330,6 +331,33 @@ class P4DomainTest {
             tower.byDifficulty.map { it.name },
         )
         assertTrue(tower.byDifficulty.all { it.total == 0 })
+    }
+
+    @Test
+    fun huntScoreWeightsHuntDifficulties() {
+        // 销金之城（18）的真实官方数据：普通 1、困难 1、英雄 6、炼狱 15、超限 26、折磨 28。
+        // 积分只认四档：6×1 + 15×2 + 26×3 + 28×4 = 226（普通 / 困难不计分）。
+        val entry = buildOfficialMapStats(officialStats(), officialConfig(), GameMode.HUNT)
+            .first { it.mapId == 18 }
+        assertEquals(226, entry.huntScore())
+    }
+
+    @Test
+    fun huntScoreUsesClearsForLocalFallback() {
+        // 本地兜底时 DifficultyCount.total 是**场次**（含没打完的），通关数在 win。
+        // 这条锁住"没打完也算积分"这个错：3×1 + 4×4 = 19，而不是 5×1 + 5×4 = 25。
+        val entry = MapStatEntry(
+            mapId = 18,
+            name = "销金之城",
+            total = 10,
+            win = 7,
+            byDifficulty = listOf(
+                DifficultyCount(name = "英雄", total = 5, win = 3),
+                DifficultyCount(name = "折磨", total = 5, win = 4),
+            ),
+            official = false,
+        )
+        assertEquals(19, entry.huntScore())
     }
 
     @Test

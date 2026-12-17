@@ -66,11 +66,7 @@ import com.nzd.antigravitypanel.domain.modeOf
 import com.nzd.antigravitypanel.domain.partitionNameOf
 import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
 import com.nzd.antigravitypanel.ui.component.CardCornerRadius
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
-import com.nzd.antigravitypanel.ui.component.TopBarGlassBackButton
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
 import com.nzd.antigravitypanel.ui.component.HintBlock
 import com.nzd.antigravitypanel.ui.component.mapArtPainter
 import com.nzd.antigravitypanel.ui.component.pluginPainter
@@ -103,9 +99,16 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import com.nzd.antigravitypanel.ui.component.GlassBackButton
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nzd.antigravitypanel.ui.component.rememberTopBarOverlap
+import com.nzd.antigravitypanel.ui.component.overScrollTopAppBar
 
 /**
  * 玩家卡高度，正反面（数据 / 配装）共用。
@@ -119,10 +122,14 @@ private val PlayerCardHeight = 150.dp
  * 机甲战那张卡的高度。
  *
  * 机甲没有 Boss 伤害 / 小怪伤害 / 金币口径（服务端根本不下发），统计格只剩
- * 积分 / 击杀 / 死亡三项 —— 还是占 [PlayerCardHeight] 的话下面空掉一大截。
- * 按"名字一行 + 统计一行 + 上下留白"算出来是 112。
+ * 积分 / 击杀 / 死亡三项 —— 按"名字一行 + 统计一行 + 上下留白"算出来是 112。
+ *
+ * ⚠️ 但 112 只够**统计面**。卡片两面共用同一个高度，配装面是"武器图 56 + 名字 15"
+ * 这么一叠，加上名字行和上下 12dp 内边距就要 130 出头 —— 112 会把武器下面那行
+ * 名字顶出卡片底边（用户看到的就是"配装里武器下方的文字被底边切掉"）。
+ * 所以这里按**两面里更高的那一面**取值，卡片在翻面时仍然不会跳。
  */
-private val MechaPlayerCardHeight = 112.dp
+private val MechaPlayerCardHeight = 132.dp
 
 /** 「数据总览」左边那张地图缩略图，官方 PC 端是 76×46。 */
 private val MapThumbWidth = 76.dp
@@ -183,34 +190,26 @@ fun MatchDetailScreen(
     val showExtra = mode != GameMode.TOWER && mode != GameMode.TIME_HUNT && mode != GameMode.MECHA
     val cardHeight = if (mode == GameMode.MECHA) MechaPlayerCardHeight else PlayerCardHeight
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
+    val topBarOverlap by rememberTopBarOverlap(listState, scrollBehavior)
     // 返回键玻璃的定位锚点：位置由顶栏槽位里那个占位上报。
     // 玻璃必须画在顶栏**外面**那层不被裁的 overlay 上 —— Miuix 顶栏自带
     // clipToBounds，溢出到 42dp 之外的阴影会被切成一条直边。
-    val backGlassAnchor = remember { TopBarGlassAnchor() }
 
     BarBlurHost(enabled = liquidGlassEnabled) {
+        val pageBackdrop = LocalPageBackdrop.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                BlurredBar(
-                    topGradient = true,
-                    startGlassAnchor = backGlassAnchor,
-                    startGlass = {
-                        TopBarGlassBackButton(
-                            onBack = onBack,
-                            scrollBehavior = scrollBehavior,
-                        )
-                    },
-                ) {
-                    SmallTopAppBar(
-                        title = "对局详情",
-                        // 透明是必须的：BlurredBar 已经在采样底下的内容做模糊了，
-                        // 这里再铺一层 surface 就等于把糊完的结果盖死
-                        color = Color.Transparent,
-                        scrollBehavior = scrollBehavior,
-                        navigationIcon = { TopBarGlassPlaceholder(backGlassAnchor) },
-                    )
-                }
+                GlassTopAppBar(
+                    title = "对局详情",
+                    isContentScrolled = topBarOverlap,
+                    backdrop = pageBackdrop,
+                    progressiveBlur = pageBackdrop != null,
+                    expandable = false,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { GlassBackButton(onBack = onBack) },
+                )
             },
         ) { innerPadding ->
             // 这一层铺满整屏且不裁掉顶栏那一带，列表滚动时才能从顶栏底下穿过去
@@ -277,9 +276,10 @@ fun MatchDetailScreen(
                         val selfOpenId = detail.loginUserDetail?.baseDetail?.vOpenID.orEmpty()
 
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .overScrollVertical()
+                                .overScrollTopAppBar(scrollBehavior)
                                 // 甩到列表顶 / 底时的一记轻振动（NexioSchedule 同款）
                                 .scrollEndHaptic()
                                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -909,7 +909,9 @@ private fun EquipmentRow(player: PlayerDetailDto) {
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 8.dp)
+            // 从 8 收到 4：机甲那张卡比猎场矮一截，配装这一面本来就紧，
+            // 顶上少让一点，武器连同下面那行名字就整体上提，不会被底边压住。
+            .padding(top = 4.dp)
             .horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1000,7 +1002,8 @@ private fun CompositeScoreDialog(
     breakdown: CompositeScoreBreakdown?,
     onDismiss: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = breakdown != null,
         title = "综合分",
         onDismissRequest = onDismiss,
@@ -1061,10 +1064,10 @@ private fun CompositeScoreDialog(
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                Button(
+                GlassDialogButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    role = GlassDialogButtonRole.Primary,
                 ) {
                     Text("知道了")
                 }

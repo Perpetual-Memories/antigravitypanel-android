@@ -24,3 +24,6 @@ actual fun statusGlyphPainter(glyph: StatusGlyph): Painter = painterResource(
 
 @Composable
 actual fun firstWinChestPainter(): Painter = painterResource(id = R.drawable.first_win_chest)
+
+@Composable
+actual fun weeklyChestPainter(): Painter = painterResource(id = R.drawable.weekly_chest)

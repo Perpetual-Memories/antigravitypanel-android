@@ -18,11 +18,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /**
  * 把「本地测试」输入框里的内容补成可以直接交给 WebView 的地址。
@@ -128,12 +132,13 @@ internal fun LocalTestDialog(
         keyboard?.show()
     }
 
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         // title / summary 都不传：这一层只有输入框
         show = show,
         onDismissRequest = onDismiss,
     ) {
-        TextField(
+        GlassTextField(
             value = value,
             onValueChange = { value = it },
             modifier = Modifier
@@ -148,7 +153,7 @@ internal fun LocalTestDialog(
                     enabled = url != null,
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Ok,
+                        imageVector = MiuixIcons.Symbol.Ok.imageVector,
                         contentDescription = "访问",
                         tint = if (url != null) {
                             MiuixTheme.colorScheme.onSurface

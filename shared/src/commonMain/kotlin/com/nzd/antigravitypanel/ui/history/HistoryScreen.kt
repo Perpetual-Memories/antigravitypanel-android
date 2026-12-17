@@ -25,7 +25,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,28 +42,31 @@ import com.nzd.antigravitypanel.domain.difficultyDisplayNameOf
 import com.nzd.antigravitypanel.domain.mapNameOf
 import com.nzd.antigravitypanel.domain.modeOf
 import com.nzd.antigravitypanel.ui.component.CardCornerRadius
+import com.nzd.antigravitypanel.ui.component.GlassMenuLayer
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import com.nzd.antigravitypanel.ui.component.rememberGlassMenuState
+import top.yukonga.miuix.kmp.glass.GlassPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import com.nzd.antigravitypanel.ui.format.formatDateTimeShort
 import com.nzd.antigravitypanel.ui.format.formatDuration
 import com.nzd.antigravitypanel.ui.format.formatScoreWithUnit
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 // 图标直接用 extended 包里的顶层属性：MiuixIcons 聚合对象只收了一部分常用图标，
-// Pin / FavoritesFill 这些不在里面，写 MiuixIcons.Pin 会 unresolved。
+// Pin / FavoritesFill 这些不在里面，写 MiuixIcons.Symbol.Pin.imageVector 会 unresolved。
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.ListView
-import top.yukonga.miuix.kmp.icon.extended.Pin
-import top.yukonga.miuix.kmp.overlay.OverlayCascadingListPopup
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.nzd.antigravitypanel.ui.component.imageVector
 
 /**
  * 历史战绩。单列列表 + 触底加载更多，滚动手感照 miuix uitest 的
@@ -96,6 +102,10 @@ fun HistoryScreen(
     val scoreUseWan = ScoreUnitTarget.HISTORY in scoreWanTargets
     val listState = rememberLazyListState()
     var longPressed by remember { mutableStateOf<MatchEntity?>(null) }
+    var longPressBounds by remember { mutableStateOf(Rect.Zero) }
+    val longPressMenu = rememberGlassMenuState()
+    val dismissLongPressMenu = remember(longPressMenu) { longPressMenu::dismiss }
+    val pageBackdrop = LocalPageBackdrop.current
 
     LaunchedEffect(listState) {
         snapshotFlow {
@@ -116,6 +126,34 @@ fun HistoryScreen(
             )
         }
         return
+    }
+
+    // 长按那一行的玻璃菜单（置顶 / 收藏）。弹层经根宿主整屏渲染，锚点是按下那一行的
+    // 窗口坐标；collapseOnSelection = false —— 两项可以连着改，关掉靠点周围空白。
+    GlassMenuLayer(longPressMenu) {
+        val target = longPressed
+        GlassPopup(
+            show = longPressMenu.isOpen && target != null,
+            onDismissRequest = dismissLongPressMenu,
+            anchorBounds = longPressBounds,
+            backdrop = pageBackdrop,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            if (target != null) {
+                GlassPopupItem(
+                    text = "置顶",
+                    summary = "置顶的对局排在列表最前",
+                    selected = target.roomId in pinned,
+                    onClick = { viewModel.togglePin(target.roomId) },
+                )
+                GlassPopupItem(
+                    text = "收藏",
+                    summary = "可用“仅显示收藏”快速筛出",
+                    selected = target.roomId in favorite,
+                    onClick = { viewModel.toggleFavorite(target.roomId) },
+                )
+            }
+        }
     }
 
     LazyColumn(
@@ -141,14 +179,12 @@ fun HistoryScreen(
                 scoreUseWan = scoreUseWan,
                 pinned = match.roomId in pinned,
                 favorite = match.roomId in favorite,
-                // 菜单挂在这一行内部：弹窗的锚点取的是它所在的那块布局，
-                // 挂这里才会贴着这张卡展开，而不是飘到屏幕别处
-                menuExpanded = longPressed?.roomId == match.roomId,
                 onClick = { onOpenDetail(match.roomId) },
-                onLongPress = { longPressed = match },
-                onTogglePin = { viewModel.togglePin(match.roomId) },
-                onToggleFavorite = { viewModel.toggleFavorite(match.roomId) },
-                onDismissMenu = { longPressed = null },
+                onLongPress = { bounds ->
+                    longPressed = match
+                    longPressBounds = bounds
+                    longPressMenu.open()
+                },
             )
         }
         if (hasMore) {
@@ -196,12 +232,8 @@ private fun MatchRow(
     scoreUseWan: Boolean,
     pinned: Boolean,
     favorite: Boolean,
-    menuExpanded: Boolean,
     onClick: () -> Unit,
-    onLongPress: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onDismissMenu: () -> Unit,
+    onLongPress: (Rect) -> Unit,
 ) {
     val mode = modeOf(match.mapId)
     // ⚠️ 机甲战**没有胜负这回事**：官方给的是名次，打完了就是第 n 名，
@@ -222,48 +254,19 @@ private fun MatchRow(
         else -> "失败"
     }
     val accent = MiuixTheme.colorScheme.primary
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
         cornerRadius = CardCornerRadius,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
-        onLongPress = onLongPress,
+        onLongPress = { onLongPress(rowBounds) },
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            // 长按菜单：锚点是这一行，所以必须写在 Column 里面。
-            // 只在**被长按的那一行**挂载——每行都挂一个就是 N 份菜单状态白白注册进
-            // 弹层宿主。Miuix 这个弹层进出都是 EnterTransition.None / ExitTransition.None，
-            // 本来就没有动画，卸载掉不会有视觉差别。
-            // collapseOnSelection = false —— 置顶和收藏可以同时开，选一个就收起的话
-            // 每次只能改一项；关掉靠点周围空白（enableWindowDim 默认开）。
-            if (menuExpanded) {
-                OverlayCascadingListPopup(
-                    show = true,
-                    entries = listOf(
-                        DropdownEntry(
-                            items = listOf(
-                                DropdownItem(
-                                    text = "置顶",
-                                    summary = "置顶的对局排在列表最前",
-                                    selected = pinned,
-                                    onClick = onTogglePin,
-                                ),
-                                DropdownItem(
-                                    text = "收藏",
-                                    summary = "可用“仅显示收藏”快速筛出",
-                                    selected = favorite,
-                                    onClick = onToggleFavorite,
-                                ),
-                            ),
-                        ),
-                    ),
-                    onDismissRequest = onDismissMenu,
-                    collapseOnSelection = false,
-                )
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -296,14 +299,14 @@ private fun MatchRow(
                 Box(modifier = Modifier.weight(1f))
                 if (pinned) {
                     Icon(
-                        imageVector = MiuixIcons.Pin,
+                        imageVector = MiuixIcons.Symbol.Pin.imageVector,
                         contentDescription = "已置顶",
                         tint = accent,
                     )
                 }
                 if (favorite) {
                     Icon(
-                        imageVector = MiuixIcons.FavoritesFill,
+                        imageVector = MiuixIcons.Symbol.FavoritesFill.imageVector,
                         contentDescription = "已收藏",
                         tint = accent,
                     )
@@ -439,7 +442,7 @@ private fun HistoryEmpty(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
-                imageVector = MiuixIcons.ListView,
+                imageVector = MiuixIcons.Symbol.ListView.imageVector,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

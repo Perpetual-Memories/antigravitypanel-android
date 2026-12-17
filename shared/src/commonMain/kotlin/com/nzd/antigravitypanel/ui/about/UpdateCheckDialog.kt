@@ -23,7 +23,10 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /** 一次检查的结局。照 HyperIsland 的 `UpdateDialogState`。 */
 internal sealed interface UpdateCheckState {
@@ -51,7 +54,8 @@ internal fun UpdateCheckDialogs(
     onDownload: (AppUpdate) -> Unit,
 ) {
     val available = state as? UpdateCheckState.Available
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = available != null,
         title = "发现新版本",
         onDismissRequest = onDismiss,
@@ -84,15 +88,17 @@ internal fun UpdateCheckDialogs(
                         .padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TextButton(
-                        text = "取消",
+                    GlassDialogButton(
+                        role = GlassDialogButtonRole.Normal,
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                    )
-                    Button(
+                    ) {
+                        Text("取消")
+                    }
+                    GlassDialogButton(
                         onClick = { onDownload(available.update) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        role = GlassDialogButtonRole.Primary,
                     ) {
                         Text("前往下载")
                     }
@@ -101,7 +107,8 @@ internal fun UpdateCheckDialogs(
         }
     }
 
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = state == UpdateCheckState.Failed,
         title = "检查更新失败",
         onDismissRequest = onDismiss,
@@ -113,10 +120,10 @@ internal fun UpdateCheckDialogs(
                 fontSize = 14.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Button(
+            GlassDialogButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
             ) {
                 Text("好的")
             }

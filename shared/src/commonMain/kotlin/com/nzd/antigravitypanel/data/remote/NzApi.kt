@@ -10,6 +10,7 @@ import com.nzd.antigravitypanel.data.remote.dto.DistContentsDto
 import com.nzd.antigravitypanel.data.remote.dto.GameConfigDto
 import com.nzd.antigravitypanel.data.remote.dto.GameDetailDto
 import com.nzd.antigravitypanel.data.remote.dto.GameListPageDto
+import com.nzd.antigravitypanel.data.remote.dto.GoldenItemsDto
 import com.nzd.antigravitypanel.data.remote.dto.MapDropDto
 import com.nzd.antigravitypanel.data.remote.dto.MapItemListDto
 import com.nzd.antigravitypanel.data.remote.dto.MapStatsDto
@@ -24,7 +25,13 @@ import com.nzd.antigravitypanel.data.remote.dto.ThreadSearchDto
 import com.nzd.antigravitypanel.data.remote.dto.UserDayDto
 import com.nzd.antigravitypanel.data.remote.dto.UserInfoDto
 import com.nzd.antigravitypanel.data.remote.dto.UserStatsDto
+import com.nzd.antigravitypanel.data.remote.dto.WeeklyHuntDto
+import com.nzd.antigravitypanel.data.remote.dto.WeeklyItemInfoDto
+import com.nzd.antigravitypanel.data.remote.dto.WeeklyKeywordDto
+import com.nzd.antigravitypanel.data.remote.dto.WeeklyOverviewDto
+import com.nzd.antigravitypanel.data.remote.dto.WeeklyPartnerDto
 import com.nzd.antigravitypanel.data.remote.dto.WeeklyReportDto
+import com.nzd.antigravitypanel.data.remote.dto.WeeklyTowerDto
 import com.nzd.antigravitypanel.domain.GameMode
 import com.nzd.antigravitypanel.domain.serverMode
 import kotlinx.serialization.json.JsonArray
@@ -127,6 +134,15 @@ class NzApi(
 
     suspend fun mapDrop(): MapDropDto = call(IdeMethod.MapDrop)
 
+    /**
+     * 金品掉落记录。**这是「掉落记录」页真正的数据源**（[mapDrop] 抓包里恒为空）。
+     *
+     * `seasonID` 显式传当前赛季：不传会走 [activeSeason] 那套探测，白拉一遍对局列表；
+     * 而掉落记录跟"这个号最近有没有打过对局"无关，不该被探测结果左右。
+     */
+    suspend fun goldenItems(seasonID: Int = config.seasonID): GoldenItemsDto =
+        call(IdeMethod.GoldenItems, seasonID = seasonID)
+
     /** `mapIds` 为空数组时服务端返回全部地图的掉落物。 */
     suspend fun mapItemList(mapIds: List<Int> = emptyList()): MapItemListDto =
         call(IdeMethod.MapItemList, "mapID" to mapIds)
@@ -161,6 +177,75 @@ class NzApi(
     /** `dtstatdate` 形如 "20260906"。 */
     suspend fun weeklyReportStatus(dtstatdate: String): WeeklyReportDto =
         call(IdeMethod.WeeklyReportStatus, "dtstatdate" to dtstatdate)
+
+    // ---------------- 周报 ----------------
+
+    /**
+     * 周报三块数据。
+     *
+     * `dtstatdate` = **上周周日**（`yyyyMMdd`），由
+     * `com.nzd.antigravitypanel.domain.lastWeekPeriod` 算出来。
+     *
+     * ⚠️ 这里**显式传 [RemoteConfig.seasonID]**，不走 [activeSeason]：
+     * 赛季探测是拿"这个赛季有没有对局"去猜的，而周报问的是"上周"，
+     * 一旦探测回退到上赛季，周报就会拿到一个更早的赛季口径。
+     * 服务端按 `seasonID` 记周报，赛季号发错了数字会整页为 0。
+     */
+    suspend fun weeklyOverview(dtstatdate: String): WeeklyOverviewDto = weeklyCall(
+        IdeMethod.WeeklyReportOverview,
+        dtstatdate,
+    )
+
+    suspend fun weeklyHunt(dtstatdate: String): WeeklyHuntDto = weeklyCall(
+        IdeMethod.WeeklyReportHunt,
+        dtstatdate,
+    )
+
+    suspend fun weeklyTower(dtstatdate: String): WeeklyTowerDto = weeklyCall(
+        IdeMethod.WeeklyReportTower,
+        dtstatdate,
+    )
+
+    /** 收获：开箱数 / 传说武器碎片进度 / 本周传说掉落。 */
+    suspend fun weeklyItemInfo(dtstatdate: String): WeeklyItemInfoDto = weeklyCall(
+        IdeMethod.WeeklyReportItemInfo,
+        dtstatdate,
+    )
+
+    /** 本周关键词与彩蛋。 */
+    suspend fun weeklyKeyword(dtstatdate: String): WeeklyKeywordDto = weeklyCall(
+        IdeMethod.WeeklyReportEasterEgg,
+        dtstatdate,
+    )
+
+    /**
+     * 最佳搭档。
+     *
+     * ⚠️ 返回 **可空**：上周没有一起打过本的号，服务端给的是 `data: null`。
+     * 当成非空收会抛序列化异常，整块数据连累到 `allSettled` 之外（这里已经是
+     * runCatching 包着的，但错误信息会变成一句没意义的 "Expected start of the object"）。
+     */
+    suspend fun weeklyPartner(dtstatdate: String): WeeklyPartnerDto? = weeklyCall(
+        IdeMethod.WeeklyReportBestPartner,
+        dtstatdate,
+    )
+
+    /**
+     * 三个 method 的 param 一模一样：`{"seasonID":4,"phaseID":"","dtstatdate":"…"}`。
+     *
+     * `phaseID` 抓包里恒为空串，但**必须带上** —— 它排在 `dtstatdate` 前面，
+     * 官方 H5 就是这么发的；服务端对参数顺序不敏感，但少字段会不会被拒没验证过，
+     * 既然抓到了就照抄。
+     */
+    private suspend inline fun <reified T> weeklyCall(
+        method: IdeMethod,
+        dtstatdate: String,
+    ): T = call(
+        method,
+        "phaseID" to "",
+        "dtstatdate" to dtstatdate,
+        seasonID = config.seasonID,
+    )
 
     suspend fun eventReport(): RawConfigDto = call(IdeMethod.EventReport)
 

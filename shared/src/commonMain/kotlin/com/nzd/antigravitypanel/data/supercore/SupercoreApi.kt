@@ -564,6 +564,18 @@ class SupercoreApiException(val ret: Int, val msg: String?) :
                 .any { text.contains(it) }
         }
 
+    /**
+     * 这一期活动**已经结束**。
+     *
+     * 实测 `ret=40004` + msg「活动已结束」（2026-12-03）；文案匹配是兜底 ——
+     * 官方换码号时至少还能靠那句话认出来，代价是误判时只是把概览那张卡收起来。
+     */
+    val ended: Boolean
+        get() {
+            val text = msg.orEmpty()
+            return ret == 40_004 || text.contains("已结束") || text.contains("已经结束")
+        }
+
     /** 登录态 / appid 校验失败，要重新抓凭证。 */
     val loginExpired: Boolean
         get() {

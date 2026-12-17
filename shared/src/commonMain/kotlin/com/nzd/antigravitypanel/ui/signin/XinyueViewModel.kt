@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,8 +37,6 @@ data class XinyueUiState(
     val loading: Boolean = false,
     val claiming: Boolean = false,
     val error: String? = null,
-    /** 领取后的结果提示，显示完由 UI 调 [XinyueViewModel.consumeNotice] 清掉。 */
-    val notice: String? = null,
     /**
      * 已保存的凭证原文，弹层里回显用。
      *
@@ -70,6 +69,11 @@ class XinyueViewModel(
 ) {
     private val repository = XinyueRepository(api, store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val celebrationBus = SignInCelebrationBus()
+
+    /** 这一轮真的领到了才发一条，概览页统一弹 Snackbar。 */
+    val celebrations: Flow<SignInCelebration> = celebrationBus.events
 
     private val seeded = cachedSeed?.let { XinyueCardCacheCodec.decode(it) }
         ?.toStatus(currentEpochSeconds())
@@ -144,13 +148,13 @@ class XinyueViewModel(
                     apply(outcome.status)
                     // 只在真跑完这一轮才记标记：失败了下次开 app 还能再试
                     repository.markAutoDone(mark)
-                    _state.value = _state.value.copy(
-                        notice = if (outcome is XinyueClaimOutcome.Claimed) {
-                            "已领取悦享卡每日礼包：${outcome.status.rewardText.ifBlank { "奖励" }}"
-                        } else {
-                            null
-                        },
-                    )
+                    // 只有「真的调了领取接口」才提示；NothingToClaim 是今天早领过了，不念旧结论
+                    if (outcome is XinyueClaimOutcome.Claimed) {
+                        celebrationBus.claim(
+                            XINYUE_SIGNIN_NAME,
+                            "已领取 ${outcome.status.rewardText.ifBlank { "每日礼包" }}",
+                        )
+                    }
                 } else {
                     apply(repository.load(credential))
                 }
@@ -173,14 +177,13 @@ class XinyueViewModel(
             try {
                 val outcome = repository.claim(credential)
                 apply(outcome.status)
-                _state.value = _state.value.copy(
-                    notice = when (outcome) {
-                        is XinyueClaimOutcome.Claimed ->
-                            "已领取：${outcome.status.rewardText.ifBlank { "奖励" }}"
-
-                        is XinyueClaimOutcome.NothingToClaim -> xinyueNothingText(outcome.status)
-                    },
-                )
+                // 没卡 / 过期 / 今天领过了都不占一条 Snackbar —— 只提示真正领到的
+                if (outcome is XinyueClaimOutcome.Claimed) {
+                    celebrationBus.claim(
+                        XINYUE_SIGNIN_NAME,
+                        "已领取 ${outcome.status.rewardText.ifBlank { "每日礼包" }}",
+                    )
+                }
                 repository.markAutoDone("${serverDateKey(currentEpochSeconds())}|${credential.openId}")
             } catch (e: Throwable) {
                 _state.value = _state.value.copy(
@@ -246,10 +249,6 @@ class XinyueViewModel(
     suspend fun clearCredential() {
         repository.clearCredential()
         _state.value = XinyueUiState()
-    }
-
-    fun consumeNotice() {
-        _state.value = _state.value.copy(notice = null)
     }
 
     fun close() {

@@ -57,6 +57,13 @@ class HistoryViewModel(
     private val config: StateFlow<GameConfigDto>,
     private val bossStats: MatchBossStats,
     private val ownerOpenId: StateFlow<String?> = MutableStateFlow(null),
+    /**
+     * 「在历史战绩页隐藏机甲战对局」（设置 → 数据，默认开）。
+     *
+     * 只过滤**这一页的列表**：[allMatches] 保持全量，因为每日简报也读它，
+     * 概览页的今日机甲战卡片另走接口 —— 它们都不该跟着这个开关消失。
+     */
+    private val hideMecha: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -108,7 +115,13 @@ class HistoryViewModel(
             pinned = pinned,
             nowSec = c.nowSec,
         )
-    }.stateIn(scope, SharingStarted.Lazily, emptyList())
+    }
+        // 机甲战按设置踢掉。放在筛完之后而不是塞进 MatchFilter：
+        // 后者是筛选面板表达的状态，这个开关是"这一页默认摆什么"，两者会互相覆盖。
+        .combine(hideMecha) { list, hide ->
+            if (!hide) list else list.filterNot { modeOf(it.mapId) == GameMode.MECHA }
+        }
+        .stateIn(scope, SharingStarted.Lazily, emptyList())
 
     /** 当前显示到哪儿了：筛完的结果取前 [limit] 条。 */
     val items: StateFlow<List<MatchEntity>> = combine(filtered, limit) { list, l ->

@@ -1,20 +1,20 @@
 [versions]
 agp = "9.2.1"
-# Miuix 0.9.4 是用 Kotlin 2.4.20 + Compose Multiplatform 1.12.0 发布的，
-# 编译器版本跟它对齐，免得 kotlin-stdlib（被拉到 2.4.20）比编译器还新
-kotlin = "2.4.20"
+# Miuix 0.9.5-rc04 起要求 Kotlin 2.5.0 + Compose Multiplatform 1.13.0，
+# 编译器版本跟它对齐，免得 kotlin-stdlib 比编译器还新
+kotlin = "2.5.0"
 kotlinx-serialization = "1.11.0"
 kotlinx-coroutines = "1.11.0"
 # KSP 从 2.3.0 起不再挂 Kotlin 版本号；2.3.10 明确修了 Kotlin 2.4.0 的兼容问题
 ksp = "2.3.12"
 
-# Compose Multiplatform：Miuix 0.9.4 依赖 1.12.0，取同一版本
-jetbrains-compose-multiplatform = "1.12.0"
+# Compose Multiplatform：Miuix 0.9.5 依赖 1.13.0，取同一版本
+jetbrains-compose-multiplatform = "1.13.0"
 jetbrains-compose-window-size = "1.9.0"
 jetbrains-lifecycle = "2.10.0"
 
-# 与 HyperIsland 同版本，方便直接照搬它的布局与模糊实现
-miuix = "0.9.4"
+# 0.9.5 尚无稳定版，锁在最新 rc06（Mishka / KernelSU 同版本）
+miuix = "0.9.5-rc06"
 vico = "3.3.1"
 
 androidx-activity = "1.13.0"
@@ -40,6 +40,11 @@ coil = "3.6.3"
 
 junit = "1.3.0"
 
+# 首启引导：Nexio 同款控件/玻璃（JitPack，Apache-2.0）与 Lottie 播放（页面顶部动画插图）
+nexioui = "0.1.11"
+softglass = "0.1.9"
+compottie = "2.4.0"
+
 [libraries]
 # ---- Miuix（模块必须同版本号）----
 # 注意：miuix-navigation3-ui 只发到 0.9.3，且本项目走的是 androidx navigation3，
@@ -47,7 +52,12 @@ junit = "1.3.0"
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference", version.ref = "miuix" }
 miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur", version.ref = "miuix" }
-miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons", version.ref = "miuix" }
+# material：0.9.5 把 isRuntimeShaderSupported / EdgeStroke / RuntimeShader.asBrush 搬到了这里
+miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material", version.ref = "miuix" }
+# glass：0.9.5 新增的 GlassTopAppBar / GlassNavigationBar / GlassDialog / GlassBottomSheet 等
+miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass", version.ref = "miuix" }
+# 0.9.5-rc03 起 miuix-icons 改名为 miuix-icons-symbol（图标对象在 MiuixIcons.Symbol 下）
+miuix-icons-symbol = { module = "top.yukonga.miuix.kmp:miuix-icons-symbol", version.ref = "miuix" }
 # squircle：MIUI 那种平滑圆角。二级页跟手时的前缘裁剪要用它，虽然 ui 会传递依赖过来，
 # 但我们是直接当 API 用的（absoluteSquircleClip），显式声明才不算搭车。
 miuix-squircle = { module = "top.yukonga.miuix.kmp:miuix-squircle", version.ref = "miuix" }
@@ -75,6 +85,12 @@ androidx-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", vers
 androidx-navigationevent = { module = "androidx.navigationevent:navigationevent-compose", version.ref = "androidx-navigationevent" }
 
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junit" }
+
+# ---- 首启引导（Nexio 同款外观）----
+nexioui = { module = "com.github.HaoZai000.NexioUI:nexioui", version.ref = "nexioui" }
+softglass = { module = "com.github.HaoZai000.SoftGlass:softglass", version.ref = "softglass" }
+compottie-lite = { module = "io.github.alexzhirkevich:compottie-lite", version.ref = "compottie" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "jetbrains-compose-multiplatform" }
 
 androidx-security-crypto = { module = "androidx.security:security-crypto", version.ref = "androidx-security-crypto" }
 

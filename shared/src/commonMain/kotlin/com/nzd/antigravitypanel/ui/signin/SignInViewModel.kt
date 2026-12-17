@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,13 +35,6 @@ data class SignInUiState(
     /** 正在打签到接口（而不是只拉看板）。按钮要转圈。 */
     val signing: Boolean = false,
     val error: String? = null,
-    /**
-     * 这一轮自动领到的任务中心奖励，形如「已领取：500积分、1000积分」。
-     *
-     * 领取这件事没有按钮、也没有二级页，全靠开 app 那一下顺手做完，
-     * 不说一句的话用户根本不知道自己多了一千多积分。
-     */
-    val notice: String? = null,
 )
 
 /**
@@ -76,6 +70,15 @@ class SignInViewModel(
 ) {
     private val repository = SignInRepository(api, store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val celebrationBus = SignInCelebrationBus()
+
+    /**
+     * 这一轮**真的签上了**才发一条，概览页统一弹 Snackbar。
+     *
+     * 只是把状态读回来（今天早签过、缓存里已经是已签到）不发 —— 那就是噪音。
+     */
+    val celebrations: Flow<SignInCelebration> = celebrationBus.events
 
     private val seeded = cachedSeed?.let { SignInCacheCodec.decode(it) }
         ?.toStatus(serverDateKey(currentEpochSeconds()))
@@ -127,6 +130,18 @@ class SignInViewModel(
                 if (autoSign) repository.markAutoDone(mark)
 
                 var status = outcome.status
+                // 这一轮真的签到成功了吗。只有它才触发 Snackbar ——
+                // 「之前已经签到成功（并缓存结果）」的项目不该每天再念一遍，
+                // 所以后面领到的任务奖励只在**同一轮刚签上**时并进那条提示里。
+                val signedNow = outcome is SignInOutcome.Signed
+                val gains = mutableListOf<String>()
+                if (outcome is SignInOutcome.Signed) {
+                    gains += if (outcome.reward.isBlank()) {
+                        "已签到"
+                    } else {
+                        "已签到，获得 ${outcome.reward}"
+                    }
+                }
                 if (autoClaimTask) {
                     val claimed = runCatching {
                         repository.claimTaskRewards(cookie, repository.claimedTaskIds(mark))
@@ -135,12 +150,13 @@ class SignInViewModel(
                         repository.markTaskClaimed(mark, claimed.keys)
                         // 积分涨了，再拉一次把新数字带回来；拉失败就先用旧的，不整个打没
                         status = runCatching { repository.load(cookie, status) }.getOrDefault(status)
-                        _state.value = _state.value.copy(
-                            notice = "已领取：${claimed.values.joinToString("、")}",
-                        )
+                        if (signedNow) gains += "已领取 ${claimed.values.joinToString("、")}"
                     }
                 }
                 applyOutcome(SignInOutcome.AlreadySigned(status))
+                if (gains.isNotEmpty()) {
+                    celebrationBus.claim(MINIPROGRAM_SIGNIN_NAME, gains.joinToString("；"))
+                }
             } catch (e: Throwable) {
                 // 拉失败要留着上一份：一次抖动把卡片打回"需要登录"比慢更难受。
                 // 也不写去重标记，下次开 app 还有机会自动签到。
@@ -162,6 +178,13 @@ class SignInViewModel(
                 val outcome = repository.sign(active)
                 applyOutcome(outcome)
                 repository.markAutoDone("${serverDateKey(currentEpochSeconds())}|${active.openid}")
+                // 手动点「立即签到」也只在这一下真的签上时提示 —— 服务端说已经签过就什么都不说
+                if (outcome is SignInOutcome.Signed) {
+                    celebrationBus.claim(
+                        MINIPROGRAM_SIGNIN_NAME,
+                        if (outcome.reward.isBlank()) "已签到" else "已签到，获得 ${outcome.reward}",
+                    )
+                }
             } catch (e: Throwable) {
                 _state.value = _state.value.copy(
                     signing = false,
@@ -180,11 +203,6 @@ class SignInViewModel(
             error = null,
         )
         repository.writeCache(outcome.status)
-    }
-
-    /** 领到东西那句话只说一次。 */
-    fun consumeNotice() {
-        _state.value = _state.value.copy(notice = null)
     }
 
     /** 登出：缓存和去重标记一起清，换号登录时才不会跳过自动签到。 */

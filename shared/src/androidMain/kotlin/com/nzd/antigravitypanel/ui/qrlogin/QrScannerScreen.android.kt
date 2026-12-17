@@ -58,11 +58,12 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Photos
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import com.nzd.antigravitypanel.ui.component.imageVector
 
 private const val SCAN_TITLE = "扫码登录"
 // PC 端那张码的正式名字就叫「Cookie 二维码」，照着叫，用户对得上号
@@ -291,7 +292,7 @@ private fun ScannerTopBar(
         ) {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Back,
+                    imageVector = MiuixIcons.Symbol.Back.imageVector,
                     contentDescription = "返回",
                     tint = Color.White,
                     modifier = Modifier.size(22.dp),
@@ -305,7 +306,7 @@ private fun ScannerTopBar(
             )
             IconButton(onClick = onPickImage) {
                 Icon(
-                    imageVector = MiuixIcons.Photos,
+                    imageVector = MiuixIcons.Symbol.Photos.imageVector,
                     contentDescription = "从相册选二维码",
                     tint = Color.White,
                     modifier = Modifier.size(22.dp),

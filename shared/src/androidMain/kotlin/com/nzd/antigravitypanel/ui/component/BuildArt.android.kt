@@ -34,6 +34,7 @@ actual fun buildWeaponPainter(name: String): Painter? {
         "刺隐" -> R.drawable.weapon_033
         "十字长枪" -> R.drawable.build_weapon_002
         "哈士奇好友" -> R.drawable.weapon_035
+        "四维势" -> R.drawable.build_weapon_017
         "圣诞雪镐" -> R.drawable.build_weapon_003
         "夜影之逝" -> R.drawable.weapon_037
         "天鹅之舞" -> R.drawable.weapon_039
@@ -150,6 +151,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "万钧过载" -> R.drawable.plugin_001
         "不死狂热" -> R.drawable.build_perk_002
         "不稳定弹道" -> R.drawable.build_perk_003
+        "专注充能" -> R.drawable.build_perk_296
         "临界射界" -> R.drawable.build_perk_004
         "主武反馈" -> R.drawable.build_perk_005
         "乘胜追击" -> R.drawable.build_perk_006
@@ -185,6 +187,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "光暗哈士奇" -> R.drawable.build_perk_021
         "光暗死神" -> R.drawable.build_perk_022
         "光暗炎帝" -> R.drawable.build_perk_023
+        "光暗雷击" -> R.drawable.build_perk_297
         "光暗龙炎" -> R.drawable.build_perk_024
         "光能充能" -> R.drawable.build_perk_025
         "光谐加速" -> R.drawable.build_perk_026
@@ -197,6 +200,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "共鸣射击" -> R.drawable.plugin_017
         "兽瞳独睐" -> R.drawable.plugin_018
         "兽躯双衍" -> R.drawable.plugin_019
+        "冥河过载" -> R.drawable.build_perk_298
         "冥河送葬" -> R.drawable.plugin_020
         "冰火引爆" -> R.drawable.plugin_021
         "冲刺得速" -> R.drawable.build_perk_033
@@ -259,9 +263,12 @@ actual fun buildPerkPainter(name: String): Painter? {
         "后台续能" -> R.drawable.build_perk_066
         "后台补弹" -> R.drawable.build_perk_067
         "命中储能" -> R.drawable.plugin_046
+        "命中蓄能" -> R.drawable.build_perk_299
         "命中返能" -> R.drawable.plugin_047
         "哈士奇寻敌" -> R.drawable.build_perk_068
+        "哈士奇成长" -> R.drawable.build_perk_300
         "哈士奇支援" -> R.drawable.build_perk_069
+        "哈士奇过载" -> R.drawable.build_perk_301
         "哈士奇鼓舞" -> R.drawable.build_perk_070
         "哑枪" -> R.drawable.build_perk_071
         "哨令鹊起" -> R.drawable.plugin_048
@@ -275,6 +282,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "填弹增伤" -> R.drawable.build_perk_073
         "壁垒续航" -> R.drawable.build_perk_074
         "备弹返流" -> R.drawable.plugin_055
+        "复数回填" -> R.drawable.build_perk_302
         "多重回能" -> R.drawable.plugin_056
         "多重回返" -> R.drawable.build_perk_075
         "多重激返" -> R.drawable.plugin_057
@@ -321,8 +329,10 @@ actual fun buildPerkPainter(name: String): Painter? {
         "弱点增幅" -> R.drawable.build_perk_095
         "弱点属性" -> R.drawable.build_perk_096
         "弱点必暴" -> R.drawable.build_perk_097
+        "弱点汲弹" -> R.drawable.build_perk_303
         "弱点续弹" -> R.drawable.plugin_079
         "弱肉强食" -> R.drawable.build_perk_098
+        "弹仓倾泻" -> R.drawable.build_perk_304
         "弹匣超载" -> R.drawable.build_perk_099
         "弹夹扩容" -> R.drawable.build_perk_100
         "弹容共振" -> R.drawable.plugin_080
@@ -390,6 +400,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "易伤回弹" -> R.drawable.build_perk_135
         "易伤回能" -> R.drawable.build_perk_136
         "易伤扩散" -> R.drawable.build_perk_137
+        "易伤装置" -> R.drawable.build_perk_305
         "星锤百击" -> R.drawable.plugin_108
         "暗影补给" -> R.drawable.build_perk_138
         "暗能余韵" -> R.drawable.build_perk_139
@@ -417,6 +428,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "模式填装" -> R.drawable.plugin_117
         "模式增幅" -> R.drawable.plugin_118
         "模式特化" -> R.drawable.build_perk_153
+        "横扫狂热" -> R.drawable.build_perk_306
         "正中红心" -> R.drawable.plugin_119
         "武器强化" -> R.drawable.plugin_120
         "武器穿透" -> R.drawable.build_perk_154
@@ -436,6 +448,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "涡轮增压" -> R.drawable.build_perk_165
         "渐稳连击" -> R.drawable.plugin_125
         "游击飞弹" -> R.drawable.build_perk_166
+        "湍流冥河" -> R.drawable.build_perk_307
         "溃敌补给" -> R.drawable.build_perk_167
         "溃能结晶" -> R.drawable.build_perk_168
         "滑铲增伤" -> R.drawable.build_perk_169
@@ -457,6 +470,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "灵根贯髓" -> R.drawable.plugin_127
         "炎刃" -> R.drawable.plugin_128
         "点金秘术" -> R.drawable.plugin_129
+        "炽热烙印" -> R.drawable.build_perk_308
         "烈焰冲击" -> R.drawable.plugin_130
         "烛影摇红" -> R.drawable.plugin_131
         "爆发" -> R.drawable.build_perk_184
@@ -474,6 +488,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "狂暴装填" -> R.drawable.plugin_136
         "狂暴装弹" -> R.drawable.build_perk_192
         "狂暴连击" -> R.drawable.build_perk_193
+        "狂涛叠加" -> R.drawable.build_perk_309
         "狂热兽魂" -> R.drawable.plugin_137
         "狂热龙炎" -> R.drawable.build_perk_194
         "狂轰乱炸" -> R.drawable.build_perk_195
@@ -485,6 +500,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "独爆增伤" -> R.drawable.build_perk_200
         "狼狩" -> R.drawable.plugin_139
         "猎杀充能" -> R.drawable.plugin_140
+        "猎杀疾步" -> R.drawable.build_perk_310
         "猎杀装填" -> R.drawable.plugin_141
         "环震冲击" -> R.drawable.plugin_142
         "生克造化" -> R.drawable.plugin_143
@@ -503,6 +519,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "矩阵打击" -> R.drawable.build_perk_207
         "矩阵湮灭" -> R.drawable.build_perk_208
         "矩阵装填" -> R.drawable.build_perk_209
+        "破绽洞悉" -> R.drawable.build_perk_311
         "破障聚焦" -> R.drawable.build_perk_210
         "神经毒素" -> R.drawable.build_perk_211
         "神经脉冲" -> R.drawable.build_perk_212
@@ -540,10 +557,12 @@ actual fun buildPerkPainter(name: String): Painter? {
         "腐蚀充能" -> R.drawable.build_perk_230
         "腐蚀强击" -> R.drawable.build_perk_231
         "腐蚀榴弹" -> R.drawable.plugin_164
+        "腐蚀满溢" -> R.drawable.build_perk_312
         "腐蚀狂热" -> R.drawable.plugin_165
         "腐蚀补给" -> R.drawable.build_perk_232
         "腐蚀飞弹" -> R.drawable.build_perk_233
         "腾焰" -> R.drawable.plugin_166
+        "自动化装置" -> R.drawable.build_perk_313
         "自动龙炎" -> R.drawable.build_perk_234
         "自追踪炮塔" -> R.drawable.build_perk_235
         "致命导弹" -> R.drawable.plugin_167
@@ -589,11 +608,14 @@ actual fun buildPerkPainter(name: String): Painter? {
         "蹲伏充能" -> R.drawable.plugin_192
         "蹲伏增伤" -> R.drawable.plugin_193
         "蹲伏多弹" -> R.drawable.plugin_194
+        "转速过载" -> R.drawable.build_perk_314
         "轻武速移" -> R.drawable.plugin_195
         "载弹盈能" -> R.drawable.build_perk_251
         "迁跃回路" -> R.drawable.plugin_196
         "迅积蓄能" -> R.drawable.build_perk_252
+        "过载毒皇" -> R.drawable.build_perk_315
         "过载膛压" -> R.drawable.plugin_197
+        "过载装置" -> R.drawable.build_perk_316
         "近战冲击" -> R.drawable.build_perk_253
         "近战回弹" -> R.drawable.build_perk_254
         "近战强化" -> R.drawable.build_perk_255
@@ -637,6 +659,8 @@ actual fun buildPerkPainter(name: String): Painter? {
         "铲杀冲击" -> R.drawable.build_perk_277
         "铲杀得速" -> R.drawable.build_perk_278
         "链式反应" -> R.drawable.plugin_214
+        "锁定倾泻" -> R.drawable.build_perk_317
+        "锁定压制" -> R.drawable.build_perk_318
         "锚定攻击" -> R.drawable.plugin_215
         "长滑不衰" -> R.drawable.build_perk_279
         "长跑冠军" -> R.drawable.plugin_216
@@ -650,6 +674,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "随时待命" -> R.drawable.plugin_222
         "随机元素" -> R.drawable.plugin_223
         "隐匿出击" -> R.drawable.build_perk_282
+        "雷击强化" -> R.drawable.build_perk_319
         "雷霆增幅" -> R.drawable.build_perk_283
         "霜华" -> R.drawable.build_perk_284
         "霜滞协议" -> R.drawable.plugin_224
@@ -662,6 +687,7 @@ actual fun buildPerkPainter(name: String): Painter? {
         "飞弹狂射" -> R.drawable.build_perk_286
         "飞毛腿" -> R.drawable.build_perk_287
         "驰射淬锋" -> R.drawable.build_perk_288
+        "高能共振" -> R.drawable.build_perk_320
         "高频脉冲" -> R.drawable.build_perk_289
         "高频触电" -> R.drawable.plugin_230
         "鬼洞凝视" -> R.drawable.plugin_231

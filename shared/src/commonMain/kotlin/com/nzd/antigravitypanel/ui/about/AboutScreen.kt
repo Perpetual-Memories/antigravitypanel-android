@@ -33,8 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -52,16 +56,12 @@ import com.nzd.antigravitypanel.data.update.DOWNLOAD_PAGE_URL
 import com.nzd.antigravitypanel.data.update.UpdateRepository
 import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
 import com.nzd.antigravitypanel.ui.component.DEFAULT_PREDICTIVE_BACK_TRANSLATION_PERCENT
 import com.nzd.antigravitypanel.ui.component.LocalBarBlurBackdrop
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
-import com.nzd.antigravitypanel.ui.component.TopBarGlassBackButton
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
 import com.nzd.antigravitypanel.ui.component.PredictiveNavBackHandler
 import com.nzd.antigravitypanel.ui.component.PredictiveNavBackdrop
 import com.nzd.antigravitypanel.ui.component.PredictiveNavLayer
-import com.nzd.antigravitypanel.ui.component.appIconPainter
+import com.nzd.antigravitypanel.ui.component.appMarkPainter
 import com.nzd.antigravitypanel.ui.component.appVersionName
 import com.nzd.antigravitypanel.ui.component.copyToClipboard
 import com.nzd.antigravitypanel.ui.component.developerAvatarPainter
@@ -83,27 +83,33 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.Contacts
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.Contacts
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import com.nzd.antigravitypanel.ui.component.GlassBackButton
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.overScrollTopAppBar
 
 /** 项目仓库。关于页的「GitHub」条目点开的就是它，summary 里去掉了协议头。 */
 private const val PROJECT_URL = "https://github.com/Perpetual-Memories/antigravitypanel-android"
@@ -145,7 +151,8 @@ private val DEVELOPERS = listOf(
 )
 private const val QQ_GROUP = "1004721478"
 
-private val DISCLAIMER_LINES = listOf(
+/** 版权及免责声明正文。关于页的弹窗和首次启动引导的声明页共用同一份，改一处即可。 */
+internal val DISCLAIMER_LINES = listOf(
     "本应用使用的游戏素材（名称、图标、地图与武器数据等）版权均归《逆战：未来》运营方所有。",
     "本应用完全免费、非商业用途，不收取任何费用，也不含任何形式的广告与推广。",
     "本应用仅读取官方已开放的战绩接口数据，不涉及图像识别、内存注入或任何游戏数据修改。",
@@ -168,6 +175,7 @@ fun AboutScreen(
     onBack: () -> Unit,
     liquidGlassEnabled: Boolean = true,
     predictiveBackTranslation: Int = DEFAULT_PREDICTIVE_BACK_TRANSLATION_PERCENT.toInt(),
+    predictiveBackEnabled: Boolean = true,
 ) {
     var showDisclaimer by remember { mutableStateOf(false) }
     var showReferences by remember { mutableStateOf(false) }
@@ -238,53 +246,23 @@ fun AboutScreen(
         }
     }
 
-    // 顶栏要不要磨砂/显形，只在 1f 这一个临界点上翻转。
-    // 放进 derivedStateOf 是为了让它按帧读数、但只在翻转时才触发 recompose。
-    val barBackdrop = LocalBarBlurBackdrop.current
-    val collapsed by remember { derivedStateOf { scrollProgress == 1f } }
-    val blurActive by remember(barBackdrop) {
-        derivedStateOf { barBackdrop != null && scrollProgress == 1f }
-    }
-
-    // 返回键玻璃的定位锚点：位置由顶栏槽位里那个占位上报（见 BarBlur.kt 的 TopBarGlassLayer）。
-    val backGlassAnchor = remember { TopBarGlassAnchor() }
-
     BarBlurHost(enabled = liquidGlassEnabled) {
+        val backdrop = LocalPageBackdrop.current
         Scaffold(
             topBar = {
-                val barColor = if (blurActive) {
-                    Color.Transparent
-                } else {
-                    if (collapsed) MiuixTheme.colorScheme.surface else Color.Transparent
-                }
-                val titleColor = MiuixTheme.colorScheme.onSurface.copy(
-                    alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
+                // 没滚到顶之前什么都不铺：顶栏浮在动态渐变上，标题随 scrollProgress 淡入；
+                // 滚到顶（logo 完全滚走）才显示底带 —— 与 KernelSU AboutMiuix 同款。
+                GlassTopAppBar(
+                    title = "关于",
+                    backdrop = backdrop,
+                    progressiveBlur = true,
+                    expandable = false,
+                    scrollBehavior = topAppBarScrollBehavior,
+                    isContentScrolled = lazyListState.canScrollBackward,
+                    titleAlpha = { ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                    backgroundAlpha = { if (scrollProgress == 1f) 1f else 0f },
+                    navigationIcon = { GlassBackButton(onBack = onBack) },
                 )
-                // 没滚到顶之前连底色都不铺：顶栏就那么浮在渐变上，标题还是隐形的
-                BlurredBar(
-                    topGradient = true,
-                    enabled = blurActive,
-                    // 返回键的玻璃画在顶栏**外面**那层不被裁的 overlay 上：
-                    // Miuix 顶栏自带 clipToBounds，阴影画不全（会被切成一条直边）。
-                    // 槽位里只留占位撑住标题，位置由它上报给锚点 ——
-                    // 这一页还把 defaultWindowInsetsPadding 关了，位置更不能靠算。
-                    startGlassAnchor = backGlassAnchor,
-                    startGlass = {
-                        TopBarGlassBackButton(
-                            onBack = onBack,
-                            scrollBehavior = topAppBarScrollBehavior,
-                        )
-                    },
-                ) {
-                    SmallTopAppBar(
-                        title = "关于",
-                        scrollBehavior = topAppBarScrollBehavior,
-                        color = barColor,
-                        titleColor = titleColor,
-                        defaultWindowInsetsPadding = false,
-                        navigationIcon = { TopBarGlassPlaceholder(backGlassAnchor) },
-                    )
-                }
             },
         ) { innerPadding ->
             BarBackdropContent(modifier = Modifier.fillMaxSize()) {
@@ -324,6 +302,7 @@ fun AboutScreen(
             enabled = showReferences,
             state = referenceNavState,
             maxTranslationPercent = predictiveBackTranslation.toLong(),
+            predictive = predictiveBackEnabled,
             onDismiss = { showReferences = false },
         )
     }
@@ -335,7 +314,8 @@ fun AboutScreen(
     )
 
     if (showDisclaimer) {
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = "版权及免责声明",
             onDismissRequest = { showDisclaimer = false },
@@ -349,7 +329,7 @@ fun AboutScreen(
                         color = MiuixTheme.colorScheme.onSurface,
                     )
                 }
-                Button(
+                GlassDialogButton(
                     modifier = Modifier
                         .padding(top = 6.dp)
                         .fillMaxWidth(),
@@ -382,10 +362,7 @@ private fun AboutContent(
     val surfaceColor = MiuixTheme.colorScheme.surface
     // 这一层 backdrop 是给 logo 文字采样用的：它采的就是身后那块渐变
     val backdrop = if (isRuntimeShaderSupported()) {
-        rememberLayerBackdrop {
-            drawRect(surfaceColor)
-            drawContent()
-        }
+        rememberLayerBackdrop(backgroundColor = surfaceColor)
     } else {
         null
     }
@@ -433,25 +410,24 @@ private fun AboutContent(
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 图标：88dp 白色圆角方里放一张 74dp 的启动图标
+            // 图标：照 HyperIsland 关于页的做法 —— **不垫白底板**，直接拿 logo 字形
+            // 当遮罩，用下面标题那同一套 logo blend 刷色（颜色来自身后那块动态渐变）。
+            // 外框 108dp（原 88dp，放大一档让顶部 logo 更醒目）；滚动时的淡出 / 缩放曲线没动。
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(108.dp)
                     .graphicsLayer {
                         val iconProgress = ((scrollProgress() - 0.35f) / 0.15f).coerceIn(0f, 1f)
-                        clip = true
-                        shape = RoundedCornerShape(24.dp)
                         alpha = 1 - iconProgress
                         scaleX = 1 - (iconProgress * 0.05f)
                         scaleY = 1 - (iconProgress * 0.05f)
-                    }
-                    .background(Color.White),
+                    },
             ) {
-                Image(
-                    modifier = Modifier.size(74.dp),
-                    painter = appIconPainter(),
-                    contentDescription = null,
+                BlendedAppMark(
+                    backdrop = backdrop,
+                    blendColors = logoBlend,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             Text(
@@ -507,7 +483,7 @@ private fun AboutContent(
             state = lazyListState,
             modifier = Modifier
                 .fillMaxSize()
-                .overScrollVertical()
+                .overScrollTopAppBar(scrollBehavior)
                 // 甩到列表顶 / 底时的一记轻振动（NexioSchedule 同款）
                 .scrollEndHaptic()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -541,9 +517,9 @@ private fun AboutContent(
                 Card(modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth()) {
                     AboutAction(
                         title = "PC 端《反重力数据面板》交流群",
-                        icon = MiuixIcons.Community,
+                        icon = MiuixIcons.Symbol.Community.imageVector,
                         summary = QQ_GROUP,
-                        endIcon = MiuixIcons.Copy,
+                        endIcon = MiuixIcons.Symbol.Copy.imageVector,
                         endIconSize = 26.dp,
                     ) {
                         copyToClipboard(QQ_GROUP, "QQ 群号")
@@ -557,7 +533,7 @@ private fun AboutContent(
                     // 压在版权声明后面就没人找得到了
                     AboutAction(
                         title = "检查更新",
-                        icon = MiuixIcons.Refresh,
+                        icon = MiuixIcons.Symbol.Refresh.imageVector,
                         // 这条摘要改成"说明这条路怎么走"而不是"当前版本号"：
                         // 版本号在上面标题那一栏已经说了，而 api.github.com 在国内时好时坏，
                         // 不提前说清"查不到多半是网络"，用户只会以为 app 坏了
@@ -574,17 +550,17 @@ private fun AboutContent(
                         // 所以这份 path 来自 Simple Icons（CC0），见 MaterialGlyphs 的注释。
                         icon = MaterialGlyphs.GitHub,
                         summary = PROJECT_URL.removePrefix("https://"),
-                        endIcon = MiuixIcons.Link,
+                        endIcon = MiuixIcons.Symbol.Link.imageVector,
                         endIconSize = 26.dp,
                     ) { openUrl(PROJECT_URL) }
                     AboutActionWithArrow(
                         title = "版权及免责声明",
-                        icon = MiuixIcons.Info,
+                        icon = MiuixIcons.Symbol.Info.imageVector,
                     ) { onShowDisclaimer() }
                     // 具体参考了哪些项目不摊在这里，走三级页
                     AboutActionWithArrow(
                         title = "引用",
-                        icon = MiuixIcons.Info,
+                        icon = MiuixIcons.Symbol.Info.imageVector,
                     ) { onOpenReferences() }
                 }
             }
@@ -592,6 +568,68 @@ private fun AboutContent(
                 Spacer(modifier = Modifier.height(bottomPadding + 16.dp))
             }
         }
+    }
+}
+
+/**
+ * 顶部那颗应用图标。
+ *
+ * 抄 HyperIsland 关于页的 `BackgroundBlendedArtwork`：图本身只是一张**字形遮罩**
+ * （`ic_app_mark`，没有白底板也没有颜色），颜色是运行期用 `textureBlur` 把身后那块
+ * 动态渐变按 [BlendColorEntry] 那三层混合之后透出来的 —— 也就是应用名那种
+ * "logo blend" 效果，只不过一个是字一个是图形。
+ *
+ * ⚠️ 白底板必须去掉：留着它整块会被刷成一块实心，字形反而看不见。
+ *
+ * 低端机（`isRuntimeShaderSupported()` 为 false）没有 backdrop，退化成用主题色
+ * 渐变刷一遍（[colorfulMask]），至少不会是一块白。
+ */
+@Composable
+private fun BlendedAppMark(
+    backdrop: LayerBackdrop?,
+    blendColors: List<BlendColorEntry>,
+    modifier: Modifier = Modifier,
+) {
+    val effectModifier = if (backdrop != null) {
+        Modifier.textureBlur(
+            backdrop = backdrop,
+            // 字形本身就是遮罩，外面这层不能再裁圆角，否则边角会被切掉
+            shape = RectangleShape,
+            blurRadius = 200f,
+            noiseCoefficient = 0f,
+            colors = BlurDefaults.blurColors(blendColors = blendColors),
+            contentBlendMode = BlendMode.DstIn,
+        )
+    } else {
+        val fallback = Brush.linearGradient(
+            listOf(
+                MiuixTheme.colorScheme.primary,
+                MiuixTheme.colorScheme.secondary,
+                MiuixTheme.colorScheme.primary,
+            ),
+        )
+        Modifier.colorfulMask(fallback)
+    }
+    Image(
+        painter = appMarkPainter(),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.then(effectModifier),
+    )
+}
+
+/**
+ * 「用一块刷子按图形的 alpha 上色」——没有 backdrop 时的降级方案。
+ *
+ * 关键在 `CompositingStrategy.Offscreen`：不先离屏合成的话，`SrcIn` 会连**已画好的
+ * 底下那些内容**一起参与混合，结果就是整块屏幕被刷成一片渐变色。
+ */
+private fun Modifier.colorfulMask(brush: Brush): Modifier = graphicsLayer {
+    compositingStrategy = CompositingStrategy.Offscreen
+}.drawWithCache {
+    onDrawWithContent {
+        drawContent()
+        drawRect(brush = brush, blendMode = BlendMode.SrcIn)
     }
 }
 
@@ -657,7 +695,7 @@ private fun DeveloperRow(developer: Developer) {
         }
         Spacer(modifier = Modifier.weight(1f))
         Icon(
-            imageVector = MiuixIcons.Basic.ArrowRight,
+            imageVector = MiuixIcons.Symbol.ChevronForward.imageVector,
             contentDescription = null,
             modifier = Modifier.size(width = 10.dp, height = 16.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -694,7 +732,7 @@ private fun DeveloperAvatar(avatarUrl: String?) {
             // 写在后面就会盖在头像上。AsyncImage 加载成功时会铺满不透明，
             // 这一层自然被挡住；失败 / 还没回来时它就是那块灰圈里的人影。
             Icon(
-                imageVector = MiuixIcons.Contacts,
+                imageVector = MiuixIcons.Symbol.Contacts.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -757,7 +795,7 @@ internal fun AboutActionWithArrow(
         startAction = { AboutIcon(icon) },
         endActions = {
             Icon(
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.ChevronForward.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(width = 10.dp, height = 16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

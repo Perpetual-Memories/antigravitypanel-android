@@ -1,12 +1,17 @@
 """生成「Build 计划」要用的武器 / 插件目录、图片与画笔映射。
 
-源数据来自 nzm-wiki（`https://github.com/lostlightll/nzm-wiki`）：
-- 武器：`data/weapons/*.mdx` 的 frontmatter（title / use_type / weapon_type / rarity）
-- 插件：`data/perks/slot-{1,2,3,4}/*.mdx`（title / slot / rarity / icon）
+源数据来自 nzm-wiki（`https://github.com/EndlessFantasia/nzm-wiki`）：
+- 武器：`data/weapons/*.mdx` 的 frontmatter（title / use_type / weapon_type / rarity）；
+  `tag` 带「前瞻」的未上线武器只收主武器 / 副武器（近战 / 手套不收）。
+- 插件：`data/perks/slot-{1,2,3,4}/*.mdx`，外加「最近上新 / 赛季前瞻」的
+  `data/perk-preview/slot-{1,2,3,4}/*.mdx`（title / slot / rarity / icon）。
+  wiki 把尚未并进 `data/perks` 的前瞻插件单独放在 `data/perk-preview`，
+  其中 `preview_change: new` 是全新插件，`changed` 是已有插件改了数值/图标 ——
+  后者和 `data/perks` 同名同槽位，会被 (名字, 槽位) 去重自然丢掉。
 
 **图片优先复用包里已经有的那批**（`weapon_NNN` / `plugin_NNN`，由 `gen_equipment_art.py`
 从官方 PC 端图集生成）：名字对得上就直接用，只有对不上的才从 wiki 转一张新的。
-这样既能覆盖 wiki 全量（121 把武器 / 528 个插件），又不把同一张图打包两遍。
+这样既不把同一张图打包两遍，也能把 wiki 上新补进目录。
 
 产出：
 - `shared/src/androidMain/res/drawable-nodpi/build_weapon_NNN.webp`（缺的那些）
@@ -24,7 +29,7 @@ import sys
 
 from PIL import Image
 
-DEFAULT_WIKI = r"C:\Users\Perpetual Memories\AppData\Local\Temp\nzmwiki\nzm-wiki-main"
+DEFAULT_WIKI = r"C:\Users\Perpetual Memories\AppData\Local\Temp\nzmwiki_new\nzm-wiki-main"
 
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES_DIR = os.path.join(PROJECT, "shared", "src", "androidMain", "res", "drawable-nodpi")
@@ -76,18 +81,23 @@ def existing_art_map(prefix):
     }
 
 
-def clean_previous(res_dir):
-    """删掉上一次生成的图。
+def clean_stale(res_dir, keep):
+    """只删**这一轮没有生成**的旧补图（`build_weapon_NNN` / `build_perk_NNN`）。
 
-    不清理的话，条目变少时（比如去重后从 316 张降到 295 张）会留下一批
-    `build_perk_296..316.webp` 孤儿文件 —— Android 会把 res 目录下的文件**全部**打进包，
-    它们没人引用，纯粹占体积。
+    不能一上来把整个前缀全删再重画：一是条目变少时才真的会产生孤儿文件
+    （Android 会把 res 目录下的文件**全部**打进包，没人引用的纯占体积），
+    二是整批删除会触发批量删除保护、把脚本拦在半路 —— 现在只按最终 keep 集差集删。
     """
     removed = 0
     if not os.path.isdir(res_dir):
         return removed
     for name in os.listdir(res_dir):
-        if name.startswith(("build_weapon_", "build_perk_")) and name.endswith(".webp"):
+        stem = os.path.splitext(name)[0]
+        if (
+            name.startswith(("build_weapon_", "build_perk_"))
+            and name.endswith(".webp")
+            and stem not in keep
+        ):
             os.remove(os.path.join(res_dir, name))
             removed += 1
     return removed
@@ -196,6 +206,13 @@ def collect_weapons(wiki, art_map, res_dir, reused=None):
         if not filename.endswith(".mdx"):
             continue
         info = read_frontmatter(os.path.join(directory, filename))
+        # 前瞻武器只同步主武器 / 副武器（用户 2026-12-16 要求：近战不需要补）。
+        # S4.5 前瞻里「四维势」（主武器 / 自动步枪）要进；
+        # 「反异形装置」是 draft 的手套（use_type=武器），不是主/副武器也不收。
+        # ⚠️ 只拦 tag 带「前瞻」的 —— wiki 里另有几把 draft: true 的武器（樱之誓 /
+        # 生命公司 / 逆光之刃 / 骑士双刃）早就已经在目录里了，不能借机删掉。
+        if "前瞻" in info.get("tag", "") and info.get("use_type", "") not in ("主武器", "副武器"):
+            continue
         name = info.get("title") or filename[:-4]
         use_type = info.get("use_type", "")
         rows.append(
@@ -257,28 +274,32 @@ def collect_perks(wiki, art_map, res_dir, reused=None):
     reused = reused or {}
     take = number_allocator(take_number("build_perk", reused))
 
-    # 按 (名字, 槽位) 去重，sorted 保证"留哪条"是确定的
+    # 按 (名字, 槽位) 去重，sorted 保证"留哪条"是确定的。
+    # 先扫正式目录 `data/perks`，再补 `data/perk-preview`（最近上新 / 前瞻）：
+    # 前瞻里 `preview_change: changed` 的条目和正式目录同名同槽位，会在下面被去重丢掉；
+    # `new` 的才是真正要补进 Build 计划的新插件（例如 S4.5 那批 31 个）。
     unique = {}
     dropped = 0
-    for slot in (1, 2, 3, 4):
-        directory = os.path.join(wiki, "data", "perks", "slot-%d" % slot)
-        if not os.path.isdir(directory):
-            continue
-        for filename in sorted(os.listdir(directory)):
-            if not filename.endswith(".mdx"):
+    for root in ("perks", "perk-preview"):
+        for slot in (1, 2, 3, 4):
+            directory = os.path.join(wiki, "data", root, "slot-%d" % slot)
+            if not os.path.isdir(directory):
                 continue
-            info = read_frontmatter(os.path.join(directory, filename))
-            name = info.get("title") or filename[:-4]
-            # 插件名里混进了零宽字符（wiki 的 perks.json 就有），会同时毁掉搜索和查图
-            name = name.replace("\u200b", "").strip()
-            if not name:
-                continue
-            raw_rarity = info.get("rarity", "")
-            rarity = int(raw_rarity) if raw_rarity.isdigit() else 0
-            if (name, slot) in unique:
-                dropped += 1
-                continue
-            unique[(name, slot)] = (rarity, info.get("icon", ""))
+            for filename in sorted(os.listdir(directory)):
+                if not filename.endswith(".mdx"):
+                    continue
+                info = read_frontmatter(os.path.join(directory, filename))
+                name = info.get("title") or filename[:-4]
+                # 插件名里混进了零宽字符（wiki 的 perks.json 就有），会同时毁掉搜索和查图
+                name = name.replace("\u200b", "").strip()
+                if not name:
+                    continue
+                raw_rarity = info.get("rarity", "")
+                rarity = int(raw_rarity) if raw_rarity.isdigit() else 0
+                if (name, slot) in unique:
+                    dropped += 1
+                    continue
+                unique[(name, slot)] = (rarity, info.get("icon", ""))
 
     out = []
     added = 0
@@ -302,16 +323,18 @@ def write_catalog(weapons, perks):
         " *",
         " * **由 `tools/gen_build_data.py` 生成，别手改** —— 改了下次跑脚本就冲掉了。",
         " *",
-        " * 数据来自 nzm-wiki（`https://github.com/lostlightll/nzm-wiki`）：",
+        " * 数据来自 nzm-wiki（`https://github.com/EndlessFantasia/nzm-wiki`）：",
         # 别在这里写 `*.mdx`：Kotlin 的块注释是**可嵌套**的，路径里的 `/*`
         # 会开出一个没有结尾的注释，整个文件直接解析失败（编译报
         # "Unclosed comment"，而且同一文件里所有声明都变成 unresolved）
-        " * 武器取 `data/weapons/` 下的 mdx，插件取 `data/perks/slot-1` 到 `slot-4` 下的 mdx。",
+        " * 武器取 `data/weapons/` 下的 mdx（tag 带「前瞻」的只收主武器 / 副武器），",
+        " * 插件取 `data/perks/slot-1` 到 `slot-4`，再补上 `data/perk-preview/slot-1` 到",
+        " * `slot-4` 里还没进正式目录的新插件（S4.5 前瞻那批上新）。",
         " * 不用 wiki 的 `data/perks/perks.json`：那份里混着零宽字符 U+200B，",
         " * 200 个名字只有 66 个能和官方图集对上。",
         " *",
         " * 图片是**另一套**（`BuildArt`），和配装那套 `weaponPainter` / `pluginPainter`",
-        " * 分开：这边要的是 wiki 全量（528 个插件），配装那边只要官方下发过的那批。",
+        " * 分开：这边要的是 wiki 全量（含前瞻新插件），配装那边只要官方下发过的那批。",
         " */",
         "val BUILD_WEAPONS: List<BuildWeapon> = listOf(",
     ]
@@ -399,14 +422,20 @@ def main():
     if prev_weapon or prev_perk:
         print("复用上一轮补图编号 %d / %d 个" % (len(prev_weapon), len(prev_perk)))
 
-    stale = clean_previous(RES_DIR)
-    if stale:
-        print("清掉上一次生成的 %d 张孤儿图" % stale)
-
     weapons, weapon_added, weapon_dropped = collect_weapons(
         wiki, weapon_art, RES_DIR, prev_weapon
     )
     perks, perk_added, perk_dropped = collect_perks(wiki, plugin_art, RES_DIR, prev_perk)
+
+    # 这一轮实际引用到的补图集合：只清理不在集合里的旧孤儿，别整批删了重来
+    keep = {
+        art
+        for art in [row[4] for row in weapons] + [row[3] for row in perks]
+        if art and art.startswith(("build_weapon_", "build_perk_"))
+    }
+    stale = clean_stale(RES_DIR, keep)
+    if stale:
+        print("清掉这一轮不再引用的 %d 张孤儿图" % stale)
 
     no_art = [name for name, _, _, _, art in weapons if art is None]
     print(

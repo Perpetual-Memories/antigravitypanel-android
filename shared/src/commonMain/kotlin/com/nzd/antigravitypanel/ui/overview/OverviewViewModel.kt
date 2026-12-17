@@ -93,8 +93,10 @@ data class OverviewUiState(
     /**
      * 赛季等级（顶栏胶囊第二行的 `LV.n`）。0 = 没取到，UI 不摆。
      *
-     * 来源是 `center.mweapon.list` 的万象武器等级，**不是** `center.user.stats` ——
-     * 后者压根没有等级字段（2026-11-04 抓包核对过）。
+     * `center.user.stats` 里没有等级字段，实际是 `center.mweapon.list` 的武器等级
+     * 和**周报**的 `seasonEndLevel` 取较大值 —— 前者服务端长期不更新（2026-11-11
+     * 抓包仍是 11-03 的 148），后者每周跑批，更接近游戏里显示的等级。
+     * 详见 [OverviewRepository.load]。
      */
     val seasonLevel: Int = 0,
 
@@ -137,7 +139,7 @@ class OverviewViewModel(
      */
     private val cachedSeed: String? = null,
 ) {
-    private val repository = OverviewRepository(api, dao)
+    private val repository = OverviewRepository(api, dao, store)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 构造时同步算出来的那份初始 state；null = 这份缓存用不了。 */

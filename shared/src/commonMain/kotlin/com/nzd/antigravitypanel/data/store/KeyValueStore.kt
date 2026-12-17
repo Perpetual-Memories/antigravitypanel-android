@@ -47,8 +47,44 @@ object StoreKey {
     /** 本地保留月数，0 表示无上限。 */
     const val RETENTION_MONTHS = "retention_months"
 
+    /** 主题设置：强调色（ARGB int，0 = 默认，由系统动态色 / 默认配色决定）。 */
+    const val THEME_KEY_COLOR = "theme_key_color"
+
+    /** 主题设置：色彩风格（miuix `ThemePaletteStyle` 序号，默认 0 = TonalSpot）。 */
+    const val THEME_PALETTE_STYLE = "theme_palette_style"
+
+    /** 主题设置：色彩标准（miuix `ThemeColorSpec` 序号，默认 0 = Spec2021）。 */
+    const val THEME_COLOR_SPEC = "theme_color_spec"
+
+    /** 主题设置：纯黑背景（Monet + 深色时生效）。**只有 "1" 才是开**。 */
+    const val THEME_PURE_BLACK = "theme_pure_black"
+
+    /** 界面缩放（0.8–1.1，默认 1.0），存 Float 字符串。 */
+    const val PAGE_SCALE = "page_scale"
+
+    /** 预测性返回手势开关。**只有 "0" 才是关**——默认开。 */
+    const val PREDICTIVE_BACK_ENABLED = "predictive_back_enabled"
+
+    /** 页面切换手势模式（0 = 默认，1 = 跨轴拦截）。 */
+    const val PAGER_GESTURE_MODE = "pager_gesture_mode"
+
     /** 主题模式，取值见 [com.nzd.antigravitypanel.ui.theme.ColorMode]。 */
     const val COLOR_MODE = "color_mode"
+
+    /**
+     * 模糊总开关（设置 → 主题设置 → 界面 → 模糊）。**只有 "0" 才是关**——默认开。
+     *
+     * 管的是顶栏 / 底栏 / 弹窗玻璃的模糊；关掉后全站玻璃组件退化成纯色表面。
+     * 以前它只是 AppContent 里的一个内存开关，重启就回到开；引导的基础设置页
+     * 把它当正式偏好改了，所以从 0.2.5 起落盘。
+     */
+    const val BLUR_ENABLED = "blur_enabled"
+
+    /**
+     * 首次启动引导的「版权及免责声明」同意版本号，无记录 = 未同意 = 启动走引导。
+     * 口径见 [com.nzd.antigravitypanel.data.settings.OnboardingConsent]。
+     */
+    const val ONBOARDING_CONSENT_VERSION = "onboarding_consent_version"
 
     /** 自动刷新间隔（分钟）。0 表示"每次打开时刷新"。 */
     const val AUTO_REFRESH_MINUTES = "auto_refresh_minutes"
@@ -101,6 +137,22 @@ object StoreKey {
      * 先显示一句「还没有设置 cookie」。
      */
     const val MAP_DROPS_CACHE = "map_drops_cache"
+
+    /**
+     * 金品掉落记录（`data.repo.DropLogCache` 的 JSON）。
+     *
+     * 和上面两份同一条理由：二级页一打开就该有东西看，不能先空一屏再"唰"地填上。
+     * 它同时也是断网时唯一还能看到的内容 —— 掉落记录不像对局列表那样存了本地库。
+     */
+    const val DROP_LOG_CACHE = "drop_log_cache"
+
+    /**
+     * 周报缓存（`data.repo.WeeklyReportCache` 的 JSON）。
+     *
+     * 和上面几份同一条理由，但多一条：它带着 `dtstatdate`，**跨周之后必须作废**
+     * —— 顶栏写着第 44 周、内容却是第 43 周的，比空着更糟。
+     */
+    const val WEEKLY_REPORT_CACHE = "weekly_report_cache"
 
     /**
      * 最近一次 JSON 导入的摘要文案，同时兼作"有没有导入过"的标志位。
@@ -171,6 +223,18 @@ object StoreKey {
     const val QQ_GIFT_AUTO_CLAIM = "qq_gift_auto_claim"
 
     /**
+     * 「打开 Reqable」用的深度链接（形如 `shortx://run?id=DA-…`）。
+     *
+     * 为什么是用户自己填的：抓包工具本身没有公开 scheme，能起来的是 ShortX 那类
+     * 自动化外壳。这串 Uri 只和**这台设备**有关（谁装了什么、动作 id 是多少），
+     * 所以放在设备级键里，不跟账号走。
+     */
+    const val QQ_DEEPLINK_REQABLE = "qq_deeplink_reqable"
+
+    /** 同上，「打开 QQ游戏中心」用的深度链接。 */
+    const val QQ_DEEPLINK_GAME_CENTER = "qq_deeplink_game_center"
+
+    /**
      * 心悦登录凭证原文（`T-OPENID` / `T-ACCESS-TOKEN`）。
      *
      * **第三套凭证**，和 [COOKIE_RAW]、[QQ_COOKIE_RAW] 互不相干。
@@ -229,6 +293,14 @@ object StoreKey {
     const val TOP_BAR_ACCOUNT = "top_bar_account"
 
     /**
+     * 「概览页隐藏除小程序外的签到」开关。**只有 "1" 才是开**——默认关。
+     *
+     * 只影响概览那张签到卡的展示：QQ 周签到 / 悦享卡 / 超核组队三行在概览里收起，
+     * 二级页「每日签到」照旧全部显示。纯展示层过滤，不影响任何一个签到请求。
+     */
+    const val OVERVIEW_HIDE_EXTRA_SIGNIN = "overview_hide_extra_signin"
+
+    /**
      * 「代理模式」的**一次性**标记，存在即代表"下一次冷启动要保护一轮"。
      *
      * ⚠️ 它**不是**普通的持久化开关，别照 [SIGNIN_AUTO] 那套"没写过就是开"来读：
@@ -260,4 +332,22 @@ object StoreKey {
      * 放在这个加密存储里只是图省事——它该是持久的，但并不敏感。
      */
     const val BUILD_PLAN = "build_plan"
+
+    /**
+     * 「在历史战绩页隐藏机甲战对局」开关。**只有 "0" 才是关**——默认开。
+     *
+     * 只作用于历史战绩的列表（`HistoryViewModel.filtered`），概览页的今日机甲战卡片
+     * 和每日简报照旧统计——机甲局本来就多，混在战绩里把猎场 / 塔防冲掉了。
+     */
+    const val HIDE_MECHA_IN_HISTORY = "hide_mecha_in_history"
+
+    /**
+     * 周报里那个「赛季等级」的缓存，值形如 `2026-11-02|155`（周报的 `dtstatdate` + 等级）。
+     *
+     * 顶栏那个 `LV.n` 原本只读 `center.mweapon.list`，可那个接口的 `level` 是
+     * **上一次武器事件时的快照**，常年滞后（2026-11-11 抓包里还停在 11-03 的 148，
+     * 而同时的周报已经是 155）。周报每周才跑一次批，所以按 `dtstatdate` 缓存，
+     * 一周只多打一个请求。
+     */
+    const val WEEKLY_SEASON_LEVEL = "weekly_season_level"
 }

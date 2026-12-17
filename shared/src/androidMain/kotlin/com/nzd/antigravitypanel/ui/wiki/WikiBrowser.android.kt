@@ -1,6 +1,7 @@
 package com.nzd.antigravitypanel.ui.wiki
 
 import android.annotation.SuppressLint
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.RenderProcessGoneDetail
@@ -246,6 +247,15 @@ actual fun WikiWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
+                    // ⚠️⚠️ 必须给 WebView 一个**独立硬件图层**（Luna 的 `drawLayer [TabWebView]`）。
+                    // 顶栏那两颗胶囊现在是 Luna 柔光玻璃，它采的是 `BarBlurHost` 那块
+                    // `layerBackdrop` 离屏层，而 WebView 就在那层里面 —— 没有独立图层时
+                    // `drawContent()` 每帧都会把整颗网页**重新光栅化**一遍（静止也是
+                    // 120fps 地重录），表现就是整页闪、拖久了渲染进程崩。
+                    // 挂了 LAYER_TYPE_HARDWARE 之后录制退化成"重放一个 RenderNode"：
+                    // GlassPoc 里实测静止 33 帧/20 秒、0 dropped，和 Luna 本身一致。
+                    // ⚠️ 这一行和 `WikiScreen` 里的 `BarBackdropContent` 是一对，别单删。
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true

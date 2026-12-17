@@ -60,3 +60,12 @@ expect fun statusGlyphPainter(glyph: StatusGlyph): Painter
  */
 @Composable
 expect fun firstWinChestPainter(): Painter
+
+/**
+ * 周报「本周收获」那颗钛金宝箱图标。
+ *
+ * 和 [firstWinChestPainter] 不是同一张图：那张是首胜宝箱弹窗用的，颜色偏暗；
+ * 周报这张是用户指定的 `bx.png`（蓝紫色科幻箱子，带透明底）。
+ */
+@Composable
+expect fun weeklyChestPainter(): Painter

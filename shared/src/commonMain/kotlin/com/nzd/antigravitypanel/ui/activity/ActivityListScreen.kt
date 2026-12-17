@@ -20,10 +20,6 @@ import com.nzd.antigravitypanel.domain.ActivityEvent
 import com.nzd.antigravitypanel.ui.component.ActivityRow
 import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
-import com.nzd.antigravitypanel.ui.component.TopBarGlassBackButton
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -37,9 +33,16 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import com.nzd.antigravitypanel.ui.component.GlassBackButton
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nzd.antigravitypanel.ui.component.rememberTopBarOverlap
+import com.nzd.antigravitypanel.ui.component.overScrollTopAppBar
 
 /**
  * 活动日历全量列表。概览页只放得下快截止的三场，剩下的从这里看。
@@ -63,34 +66,23 @@ fun ActivityListScreen(
     var selected by remember { mutableStateOf<ActivityEvent?>(null) }
     val scrollBehavior = MiuixScrollBehavior()
     val pullToRefreshState = rememberPullToRefreshState()
-    // 返回键玻璃的定位锚点：位置由顶栏槽位里那个占位上报。
-    // 玻璃必须画在顶栏**外面**那层不被裁的 overlay 上 —— Miuix 顶栏自带
-    // clipToBounds，溢出到 42dp 之外的阴影会被切成一条直边。
-    val backGlassAnchor = remember { TopBarGlassAnchor() }
+    val listState = rememberLazyListState()
+    val topBarOverlap by rememberTopBarOverlap(listState, scrollBehavior)
 
     BarBlurHost(enabled = liquidGlassEnabled) {
+        val pageBackdrop = LocalPageBackdrop.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                BlurredBar(
-                    topGradient = true,
-                    startGlassAnchor = backGlassAnchor,
-                    startGlass = {
-                        TopBarGlassBackButton(
-                            onBack = onBack,
-                            scrollBehavior = scrollBehavior,
-                        )
-                    },
-                ) {
-                    SmallTopAppBar(
-                        title = "活动日历",
-                        // 透明是必须的：底下一层 BlurredBar 已经在采样列表内容做模糊了，
-                        // 这里再铺一层 surface 就把它彻底盖死，糊了等于没糊
-                        color = Color.Transparent,
-                        scrollBehavior = scrollBehavior,
-                        navigationIcon = { TopBarGlassPlaceholder(backGlassAnchor) },
-                    )
-                }
+                GlassTopAppBar(
+                    title = "活动日历",
+                    isContentScrolled = topBarOverlap,
+                    backdrop = pageBackdrop,
+                    progressiveBlur = pageBackdrop != null,
+                    expandable = false,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { GlassBackButton(onBack = onBack) },
+                )
             },
         ) { innerPadding ->
             // 和主 Shell 一个套路：这一层铺满且不裁掉顶栏那一带，列表滚动时从顶栏底下穿过，
@@ -114,9 +106,10 @@ fun ActivityListScreen(
                     contentPadding = contentPadding,
                 ) {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .overScrollVertical()
+                            .overScrollTopAppBar(scrollBehavior)
                             // 甩到列表顶 / 底时的一记轻振动（NexioSchedule 同款）
                             .scrollEndHaptic()
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -135,7 +128,8 @@ fun ActivityListScreen(
     }
 
     selected?.let { event ->
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = event.title,
             onDismissRequest = { selected = null },
@@ -154,7 +148,7 @@ fun ActivityListScreen(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                Button(
+                GlassDialogButton(
                     modifier = Modifier
                         .padding(top = 16.dp)
                         .fillMaxWidth(),

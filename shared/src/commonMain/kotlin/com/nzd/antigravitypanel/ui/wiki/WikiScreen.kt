@@ -19,24 +19,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
 import com.nzd.antigravitypanel.ui.component.TopBarGlassCapsule
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
+import com.nzd.antigravitypanel.ui.component.TopBarGlassMaterial
 import com.nzd.antigravitypanel.ui.component.rememberTopBarGlassProgress
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Sidebar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /**
  * wiki 二级页：一整屏的网页 + 顶部悬浮的玻璃按钮条。
@@ -55,6 +56,23 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *   ⚠️ 但**已经在网页首页**时不直接退：先弹一句「再按一次返回退出」，
  *   5 秒内再来一次才真退（这道闸在宿主 `AppContent.confirmWikiExit` 里，
  *   因为它同时要管手势和返回键，而那一层不在这一页里）。
+ *
+ * ## 顶栏材质：Luna 柔光玻璃（2026-11-15）
+ *
+ * 这一页的胶囊不再是"纯色 + 半透明圆片"，而是 Luna v1.1.3 那套柔光玻璃：
+ * 网页被录进一块 `layerBackdrop` 离屏层，胶囊从**自己屏幕位置**上采那块层的像素，
+ * 再过三层颜色混合 + SDF 折射 + 双光源边缘光。材质实现在
+ * `ui/component/luna/`，接入口在 `TopBarGlassCapsule(material = Luna)`。
+ *
+ * ⚠️⚠️ 这条路的成立前提是 [WikiWebView] 给 WebView 设了
+ * `LAYER_TYPE_HARDWARE`（GlassPoc 里逐帧 Perfetto 对照出来的）：
+ * 没有那个独立图层时，`layerBackdrop` 的 `drawContent()` 会把整颗网页重新光栅化
+ * 一遍，静止时也在 120fps 地重录 ⇒ 整页闪、拖久了渲染进程直接崩。
+ * 有了硬件层之后录制只是重放一个 RenderNode，静止 33 帧/20 秒、0 dropped，
+ * 和 Luna 本身持平。**这两处是绑定的，别单方面删掉其中任何一边。**
+ *
+ * @param liquidGlassEnabled 设置里的「液态玻璃」总开关。关掉时这一页连 backdrop
+ *   都不建 —— 网页不进任何离屏层，胶囊退回不透明表面色（旧行为，也是兜底）。
  */
 @Composable
 fun WikiScreen(
@@ -67,6 +85,7 @@ fun WikiScreen(
      */
     backBridge: WikiBackBridge,
     modifier: Modifier = Modifier,
+    liquidGlassEnabled: Boolean = true,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     // ⚠️ 传 **null**，不是 scrollBehavior：玻璃的显隐判据是「Compose 滚动容器滚过了
@@ -74,11 +93,8 @@ fun WikiScreen(
     // 传 scrollBehavior 的话玻璃恒为 0，按钮就是几个没底的裸图标。
     // 传 null 走「二级页」那条路，恒为 1，玻璃常驻。
     val glassProgress = rememberTopBarGlassProgress(null)
-    val startAnchor = remember { TopBarGlassAnchor() }
-    val endAnchor = remember { TopBarGlassAnchor() }
     val browser = rememberWikiBrowser()
 
-    var moreMenu by remember { mutableStateOf(false) }
     // 「更多 → 本地测试」的输入框。开着的时候网页仍留在下面，确认后直接换地址。
     var localTestDialog by remember { mutableStateOf(false) }
 
@@ -96,43 +112,41 @@ fun WikiScreen(
         onDispose { backBridge.unbindGoBack() }
     }
 
-    // ⚠️⚠️ 这页**不开**磨砂（enabled = false），也就不建离屏 backdrop。
-    // 原因：开了的话整页内容会挂上 `layerBackdrop`，而那个 Modifier 的 draw() 是
-    // `drawContent()`（正常上屏）+ `record(layer)`（**再**录一遍进离屏 GraphicsLayer）
-    // —— 顶栏的渐进糊每帧都要采样这块层，于是整颗 WebView 每帧被重复光栅化一次。
-    // WebView 落在这种"每帧重录"的离屏层里就是不停闪，拖久了还会把渲染进程拖崩。
-    // 关掉之后 backdrop 为 null：玻璃按钮退化成半透明圆片
-    // （`TopBarGlassChip` / `TopBarGlassCapsule` 都有这条兜底）；
-    // 顶栏那条底色则靠 `BlurredBar(enabled = false)` 一并去掉 —— 见它的调用点。
-    BarBlurHost(enabled = false) {
+    // ⚠️ 这页的磨砂宿主**开着**（但要配合 WebView 的硬件层，见类注释）：
+    // 顶栏那两颗胶囊现在采的是真网页像素，关掉就只剩一块色片。
+    // 用户关掉「液态玻璃」时 [liquidGlassEnabled] 为假 → 这里连 layer 都不建，
+    // 胶囊自动退回不透明表面色，网页也就不进任何离屏层（最保守的那条路）。
+    BarBlurHost(enabled = liquidGlassEnabled) {
+        val pageBackdrop = LocalPageBackdrop.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                BlurredBar(
-                    topGradient = true,
-                    // ⚠️⚠️ 这一页**连底色都不铺**（enabled = false）。铺了的话走的是
-                    // `barBlurBackground` 最后那条兜底分支 `background(colorScheme.surface)`
-                    // ——暗色主题下那是**纯黑**，而这一页底下就是网页（站点本身也是深色
-                    // 但偏 #191919），于是在按钮那条下沿切出一条刺眼的黑块
-                    // （顶栏本来是"糊住下面的内容"，这一页下面压根没有内容，
-                    // 兜底色就无处可藏）。
-                    // 关掉之后 BlurredBar 只画那几颗玻璃按钮，网页直接衬在按钮底下。
-                    enabled = false,
-                    startGlassAnchor = startAnchor,
-                    startGlass = {
-                        TopBarGlassCapsule(progress = glassProgress) {
+                // 0.9.5：GlassTopAppBar 接管状态栏/内边距与标题布局；这颗页的网页用 WebView
+                // 自己滚，不向 scrollBehavior 派发，所以顶栏不做模糊带（bandActive 恒假），
+                // 左右两组仍是 Luna 柔光玻璃胶囊（自带 drawBackdrop，采样整页 backdrop）。
+                GlassTopAppBar(
+                    title = "",
+                    backdrop = pageBackdrop,
+                    progressiveBlur = true,
+                    expandable = false,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        TopBarGlassCapsule(
+                            progress = glassProgress,
+                            material = TopBarGlassMaterial.Luna,
+                        ) {
                             GlassAction(
-                                imageVector = MiuixIcons.Sidebar,
+                                imageVector = MiuixIcons.Symbol.Sidebar.imageVector,
                                 contentDescription = "侧边栏",
                                 onClick = { browser.toggleSidebar() },
                             )
                             GlassAction(
-                                imageVector = MiuixIcons.Search,
+                                imageVector = MiuixIcons.Symbol.Search.imageVector,
                                 contentDescription = "搜索",
                                 onClick = { browser.toggleSearch() },
                             )
                             GlassAction(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.imageVector,
                                 contentDescription = "倒退",
                                 onClick = {
                                     // 网页里还有历史就退一页；已经回到首页了就退出二级页
@@ -141,11 +155,13 @@ fun WikiScreen(
                             )
                         }
                     },
-                    endGlassAnchor = endAnchor,
-                    endGlass = {
-                        TopBarGlassCapsule(progress = glassProgress) {
+                    actions = {
+                        TopBarGlassCapsule(
+                            progress = glassProgress,
+                            material = TopBarGlassMaterial.Luna,
+                        ) {
                             GlassAction(
-                                imageVector = MiuixIcons.Refresh,
+                                imageVector = MiuixIcons.Symbol.Refresh.imageVector,
                                 contentDescription = "刷新",
                                 onClick = { browser.refresh() },
                             )
@@ -154,51 +170,35 @@ fun WikiScreen(
                                 contentDescription = "命令面板",
                                 onClick = { browser.toggleCommand() },
                             )
-                            // 「更多」和它的下拉菜单**必须在同一个 Box 里**：
-                            // `OverlayDropdownPopup` 锚的是调用处的父布局，
-                            // 单独摆在外面会锚到整块胶囊上。
-                            Box {
-                                GlassAction(
-                                    imageVector = MiuixIcons.More,
-                                    contentDescription = "更多",
-                                    onClick = { moreMenu = true },
-                                )
-                                WikiMoreMenu(
-                                    browser = browser,
-                                    show = moreMenu,
-                                    onDismiss = { moreMenu = false },
-                                    onLocalTest = { localTestDialog = true },
-                                )
-                            }
+                            // 0.9.5：WikiMoreMenu 自己是 GlassTransformPopup 锚点按钮
+                            // （GlassMenuButton 同款做法），不再需要外层 Box。
+                            WikiMoreMenu(
+                                browser = browser,
+                                onLocalTest = { localTestDialog = true },
+                            )
                         }
                     },
-                ) {
-                    SmallTopAppBar(
-                        title = "",
-                        color = Color.Transparent,
-                        scrollBehavior = scrollBehavior,
-                        navigationIcon = { TopBarGlassPlaceholder(startAnchor) },
-                        actions = { TopBarGlassPlaceholder(endAnchor) },
-                    )
-                }
+                )
             },
         ) { padding ->
-            // ⚠️ 刻意**不**包 BarBackdropContent：那层是把内容录进离屏 layer 用的，
-            // WebView 不能进（理由见上面 BarBlurHost 那段）。
-            //
             // ⚠️⚠️ 网页**铺满整屏**，不给它留任何 Compose 层的空隙：留了就会露出
             // Scaffold 的底色（暗色主题下纯黑），在深色网页上方是一条黑块。
             // 那"让内容躲开按钮"怎么办？站点按宿主写进 `--app-chrome-top` 的值自己让位。
             Box(modifier = Modifier.fillMaxSize()) {
-                // ⚠️ 让位值取 [`padding`] 的上边距 —— 就是这一页的顶栏高度
-                // （状态栏 + 按钮条），Scaffold 已经算好了，别再自己猜状态栏有多高。
-                // ⚠️ 传进去的是 **dp**：`Dp.value` 那个数正好等于网页的 CSS px
-                // （站点 viewport 是 width=device-width）。当成设备像素传会放大 density 倍。
-                WikiWebView(
-                    browser = browser,
-                    contentInsetDp = padding.calculateTopPadding().value,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // ⚠️ 只有**网页本体**进 backdrop（顶栏玻璃采它）。进度条和对话框必须
+                // 留在这层外面 —— 它们要是在采样层里，就会被玻璃再"透视"一遍，
+                // 出现一道重影。
+                BarBackdropContent(modifier = Modifier.fillMaxSize()) {
+                    // ⚠️ 让位值取 [`padding`] 的上边距 —— 就是这一页的顶栏高度
+                    // （状态栏 + 按钮条），Scaffold 已经算好了，别再自己猜状态栏有多高。
+                    // ⚠️ 传进去的是 **dp**：`Dp.value` 那个数正好等于网页的 CSS px
+                    // （站点 viewport 是 width=device-width）。当成设备像素传会放大 density 倍。
+                    WikiWebView(
+                        browser = browser,
+                        contentInsetDp = padding.calculateTopPadding().value,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 if (browser.progress > 0f && browser.progress < 1f) {
                     WikiProgress(
                         progress = browser.progress,

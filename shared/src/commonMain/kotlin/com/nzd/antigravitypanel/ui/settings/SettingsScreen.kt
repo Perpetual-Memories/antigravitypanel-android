@@ -19,22 +19,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.data.export.MatchExportFormat
 import com.nzd.antigravitypanel.data.settings.ScoreUnitTarget
 import com.nzd.antigravitypanel.data.settings.UserSettings
 import com.nzd.antigravitypanel.ui.component.MaterialGlyphs
-import com.nzd.antigravitypanel.ui.component.copyToClipboard
 import com.nzd.antigravitypanel.ui.component.openUrl
-import com.nzd.antigravitypanel.ui.component.showToast
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Snackbar
@@ -42,46 +44,62 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 // 图标是 extended 包里声明在 MiuixIcons 上的扩展属性，所以两行都要：
-// 没有 extended.* 那行，MiuixIcons.Import 会 unresolved。
+// 没有 extended.* 那行，MiuixIcons.Symbol.Import.imageVector 会 unresolved。
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Contacts
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Remove
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Contacts
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Import
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Remove1
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import com.nzd.antigravitypanel.ui.component.GlassMenuLayer
+import com.nzd.antigravitypanel.ui.component.rememberGlassMenuState
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 
 /**
- * 官方 PC 端的下载页（蓝奏云）。
+ * 「其他」组里的下载入口：金山文档汇总页，收录 PC 端和 Android 端的下载链接。
  *
- * ⚠️ 必须带 scheme：`wwbxs.lanzoum.com/...` 这样没有 scheme 的串，
+ * ⚠️ 必须带 scheme：`www.kdocs.cn/...` 这样没有 scheme 的串，
  * `Uri.parse` 会把它当**相对路径**处理，ACTION_VIEW 匹配不到任何 Activity，
  * 点了就静默没反应（`openUrl` 内部 `runCatching` 会把异常吃掉）。
  */
-const val PC_DOWNLOAD_URL = "https://wwbxs.lanzoum.com/b011mli8fi"
-
-/** 蓝奏云的提取码。点下载时先复制到剪贴板，用户在浏览器里直接粘贴。 */
-private const val PC_DOWNLOAD_EXTRACT_CODE = "5ytc"
+const val PC_DOWNLOAD_URL = "https://www.kdocs.cn/l/ck97gMP58466"
 
 data class SettingsUiState(
     val retentionMonths: Int = UserSettings.DEFAULT_RETENTION_MONTHS,
     val autoRefreshMinutes: Int = UserSettings.ON_OPEN,
     /** 「概览页顶栏显示账号信息」（见 `UserSettings.setTopBarAccount`）。 */
     val topBarAccountEnabled: Boolean = UserSettings.DEFAULT_TOP_BAR_ACCOUNT,
+    /**
+     * 「概览页隐藏除小程序外的签到」（见 `UserSettings.setHideOverviewExtraSignIn`）。
+     * 默认**关**：只在概览卡片里收起那三行，二级页照旧全显示。
+     */
+    val hideOverviewExtraSignIn: Boolean = UserSettings.DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN,
     /** 「积分显示单位」：哪些页面折成万（见 `UserSettings.setScoreWanTargets`）。 */
     val scoreWanTargets: Set<ScoreUnitTarget> = ScoreUnitTarget.DEFAULT,
     /** 「用综合分替换经济转化」（见 `UserSettings.setCompositeScore`）。 */
     val compositeScoreEnabled: Boolean = UserSettings.DEFAULT_COMPOSITE_SCORE,
+
+    /**
+     * 「在历史战绩页隐藏机甲战对局」（见 `UserSettings.setHideMechaMatches`）。
+     * 默认**开**：机甲局多且不进统计口径，混在列表里会把猎场 / 塔防挤下去。
+     */
+    val hideMechaMatches: Boolean = UserSettings.DEFAULT_HIDE_MECHA_MATCHES,
 
     /**
      * 「代理模式（暂停官方同步）」（见 `UserSettings.setProxyMode`）。默认**关**。
@@ -116,6 +134,8 @@ fun SettingsScreen(
     onAutoRefreshChange: (Int) -> Unit,
     onRetentionMonthsChange: (Int) -> Unit,
     onTopBarAccountChange: (Boolean) -> Unit,
+    /** 「概览页隐藏除小程序外的签到」。只影响概览那张，二级页不受影响。 */
+    onHideOverviewExtraSignInChange: (Boolean) -> Unit,
     /**
      * 「积分显示单位」：切换**一个**页面的单位。
      *
@@ -125,6 +145,7 @@ fun SettingsScreen(
      */
     onScoreUnitToggle: (ScoreUnitTarget) -> Unit,
     onCompositeScoreChange: (Boolean) -> Unit,
+    onHideMechaMatchesChange: (Boolean) -> Unit,
     onProxyModeChange: (Boolean) -> Unit,
     onClearLocalData: () -> Unit,
     onOpenTheme: () -> Unit,
@@ -167,16 +188,27 @@ fun SettingsScreen(
                 // 二级页给的是"整体外观怎么配"，这个是单个功能的开合。
                 SwitchPreference(
                     title = "概览页顶栏显示账号信息",
-                    startAction = { PreferenceIcon(MiuixIcons.Contacts) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Contacts.imageVector) },
                     insideMargin = SettingsItemMargin,
                     checked = state.topBarAccountEnabled,
                     onCheckedChange = onTopBarAccountChange,
+                )
+                // 概览那张签到卡把四块签到纵向排开，只关心小程序的人会觉得那三行是噪音。
+                // 开关**只影响概览**：二级页照旧全部显示，自动签到 / 领取也一个都不少。
+                // 副标题必须写清"只是不显示"，否则会被读成"关掉签到"。
+                SwitchPreference(
+                    title = "概览页隐藏除小程序外的签到",
+                    summary = "收起 QQ 周签到、悦享卡、超核组队三行；每日签到页照旧显示，后台签到不受影响",
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Tune.imageVector) },
+                    insideMargin = SettingsItemMargin,
+                    checked = state.hideOverviewExtraSignIn,
+                    onCheckedChange = onHideOverviewExtraSignInChange,
                 )
                 // 主题单独进二级页（照 HyperIsland：外观 → 主题），
                 // 一级页只给入口，具体开关在里面
                 ArrowPreference(
                     title = "主题",
-                    startAction = { PreferenceIcon(MiuixIcons.Theme) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Theme.imageVector) },
                     insideMargin = SettingsItemMargin,
                     onClick = onOpenTheme,
                 )
@@ -185,39 +217,27 @@ fun SettingsScreen(
                 // 一个总开关满足不了；**多选**靠 collapseOnSelection = false 实现 ——
                 // 默认行为是点一项就收起弹层，那样连点两项都得重新展开。
                 // 标题直接写明"以万为单位显示"，行下不再挂副标题：勾选状态全在弹层的勾上。
-                OverlayDropdownPreference(
-                    entries = listOf(
-                        DropdownEntry(
-                            items = ScoreUnitTarget.entries.map { target ->
-                                val on = target in state.scoreWanTargets
-                                DropdownItem(
-                                    text = target.label,
-                                    selected = on,
-                                    // 只交出"点了哪一项"，勾/取消由调用方按**当前**值算
-                                    onClick = { onScoreUnitToggle(target) },
-                                )
-                            },
-                        ),
-                    ),
+                ScoreUnitDropdownPreference(
                     title = "积分以万为单位显示",
+                    items = ScoreUnitTarget.entries,
+                    selected = state.scoreWanTargets,
+                    onToggle = onScoreUnitToggle,
                     startAction = { PreferenceIcon(MaterialGlyphs.Scoreboard) },
                     insideMargin = SettingsItemMargin,
-                    // 右侧不重复一个页面名：当前状态由弹层里的勾选体现
-                    showValue = false,
-                    collapseOnSelection = false,
                 )
             }
 
             SectionTitle(text = "数据")
             PreferenceCard {
-                OverlaySpinnerPreference(
+                GlassDropdownPreference(
+                    backdrop = LocalPageBackdrop.current,
                     title = "自动刷新",
                     items = UserSettings.AUTO_REFRESH_OPTIONS
-                        .map { DropdownItem(UserSettings.autoRefreshLabel(it)) },
+                        .map { UserSettings.autoRefreshLabel(it) },
                     selectedIndex = UserSettings.AUTO_REFRESH_OPTIONS
                         .indexOf(state.autoRefreshMinutes)
                         .coerceAtLeast(0),
-                    startAction = { PreferenceIcon(MiuixIcons.Refresh) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Refresh.imageVector) },
                     insideMargin = SettingsItemMargin,
                     showValue = true,
                     onSelectedIndexChange = { index ->
@@ -232,9 +252,10 @@ fun SettingsScreen(
                         }
                     },
                 )
-                OverlaySpinnerPreference(
+                GlassDropdownPreference(
+                    backdrop = LocalPageBackdrop.current,
                     title = "本地保留",
-                    items = UserSettings.OPTIONS.map { DropdownItem(UserSettings.labelOf(it)) },
+                    items = UserSettings.OPTIONS.map { UserSettings.labelOf(it) },
                     selectedIndex = UserSettings.OPTIONS.indexOf(state.retentionMonths)
                         .coerceAtLeast(0),
                     startAction = { PreferenceIcon(MaterialGlyphs.Save) },
@@ -244,18 +265,29 @@ fun SettingsScreen(
                         UserSettings.OPTIONS.getOrNull(index)?.let(onRetentionMonthsChange)
                     },
                 )
+                // 机甲局不进统计口径，但场次密、一屏能占掉大半列表，很多人只想看猎场 / 塔防。
+                // 摆在「数据」组是因为它决定"这一页摆哪些记录"，和保留期是同一类意图；
+                // 副标题必须写清"只是不显示"，否则会有人以为机甲数据被删了。
+                SwitchPreference(
+                    title = "在历史战绩页隐藏机甲战对局",
+                    summary = "仅隐藏对局，但在概览页今日机甲战卡片中会保持记录",
+                    startAction = { PreferenceIcon(MaterialGlyphs.History) },
+                    insideMargin = SettingsItemMargin,
+                    checked = state.hideMechaMatches,
+                    onCheckedChange = onHideMechaMatchesChange,
+                )
                 // ---- 迁移：整包进出 ----
                 // 这两条放在「数据」组而不是「实验性功能」：它们是常规的换机流程，
                 // 用户翻设置找的就是"数据"这一组。
                 ArrowPreference(
                     title = "导出数据",
-                    startAction = { PreferenceIcon(MiuixIcons.Remove) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Remove1.imageVector) },
                     insideMargin = SettingsItemMargin,
                     onClick = { confirmExportData = true },
                 )
                 ArrowPreference(
                     title = "导入数据",
-                    startAction = { PreferenceIcon(MiuixIcons.Import) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Import.imageVector) },
                     insideMargin = SettingsItemMargin,
                     onClick = onImportData,
                 )
@@ -263,7 +295,7 @@ fun SettingsScreen(
                 // 但只有它不可撤销，紧贴着别的按钮容易被顺手点到
                 ArrowPreference(
                     title = "清空本地数据",
-                    startAction = { PreferenceIcon(MiuixIcons.Delete) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Delete.imageVector) },
                     insideMargin = SettingsItemMargin,
                     onClick = { confirmClear = true },
                 )
@@ -288,14 +320,14 @@ fun SettingsScreen(
                 SwitchPreference(
                     title = "临时停止同步数据（代理模式）",
                     summary = "开启后 App 不再请求任何官方接口，方便挂代理访问 Wiki。重启应用后自动关闭。",
-                    startAction = { PreferenceIcon(MiuixIcons.Pause) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Pause.imageVector) },
                     insideMargin = SettingsItemMargin,
                     checked = state.proxyModeEnabled,
                     onCheckedChange = onProxyModeChange,
                 )
                 ArrowPreference(
                     title = "导出历史战绩为纯文本格式",
-                    startAction = { PreferenceIcon(MiuixIcons.Share) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Share.imageVector) },
                     insideMargin = SettingsItemMargin,
                     onClick = { exportFormatDialog = true },
                 )
@@ -304,31 +336,18 @@ fun SettingsScreen(
             // 「其他」放在最后一组，「关于」永远最后一项：它不是操作，是出口
             SectionTitle(text = "其他")
             PreferenceCard {
-                // PC 端是另一个包，但用户找它就是从设置页找 ——
+                // 下载入口是金山文档汇总页，同时收录 PC 端和 Android 端下载链接；
                 // 放在「关于」上面，先给"还想装别的"再给"这是什么"。
-                // 标题点名版本号并写「下载」：点开的是网盘里的安装包，不是介绍页了，
-                // 不写版本号的话用户不知道拿到的是不是最新那版。
-                // 提取码一边放在 summary（第二行小字），一边在点击时自动复制进剪贴板：
-                // 网盘页要密码，不写在这儿等于让人白跑一趟；写了也还是得手抄，
-                // 所以干脆替他复制好，过去直接粘贴。
                 ArrowPreference(
-                    // 标题带上 App 全名：光说「PC 端」用户还得猜是哪个 PC 端
-                    title = "下载 PC 端《反重力数据面板》 2.0.0",
-                    summary = "密码:5ytc",
+                    title = "下载反重力数据面板",
+                    summary = "收录 PC 端和 Android 端下载链接",
                     startAction = { PreferenceIcon(MaterialGlyphs.Computer) },
                     insideMargin = SettingsItemMargin,
-                    onClick = {
-                        // 顺序照关于页那条下载：先复制、再提示、最后切浏览器。
-                        // 切成浏览器之后 Toast 就看不见了，而用户此刻正需要知道
-                        // 提取码已经在剪贴板里。
-                        copyToClipboard(PC_DOWNLOAD_EXTRACT_CODE, "提取码")
-                        showToast("提取码 $PC_DOWNLOAD_EXTRACT_CODE，已复制到剪贴板")
-                        openUrl(PC_DOWNLOAD_URL)
-                    },
+                    onClick = { openUrl(PC_DOWNLOAD_URL) },
                 )
                 ArrowPreference(
                     title = "关于",
-                    startAction = { PreferenceIcon(MiuixIcons.Info) },
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.Info.imageVector) },
                     insideMargin = SettingsItemMargin,
                     onClick = onOpenAbout,
                 )
@@ -389,7 +408,8 @@ private fun ExportFormatDialog(
     onDismiss: () -> Unit,
     onPick: (MatchExportFormat) -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "导出为纯文本",
         onDismissRequest = onDismiss,
@@ -401,17 +421,17 @@ private fun ExportFormatDialog(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Row(modifier = Modifier.padding(top = 16.dp)) {
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
+                role = GlassDialogButtonRole.Normal,
                 onClick = { onPick(MatchExportFormat.CSV) },
             ) {
                 Text("CSV")
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
+                role = GlassDialogButtonRole.Normal,
                 onClick = { onPick(MatchExportFormat.JSON) },
             ) {
                 Text("JSON")
@@ -432,7 +452,8 @@ private fun BackupExportDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "导出数据",
         onDismissRequest = onDismiss,
@@ -445,17 +466,17 @@ private fun BackupExportDialog(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Row(modifier = Modifier.padding(top = 16.dp)) {
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
+                role = GlassDialogButtonRole.Normal,
                 onClick = onDismiss,
             ) {
                 Text("取消")
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
+                role = GlassDialogButtonRole.Normal,
                 onClick = onConfirm,
             ) {
                 Text("导出")
@@ -476,7 +497,8 @@ private fun ClearLocalDataDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "清空本地数据",
         onDismissRequest = onDismiss,
@@ -487,26 +509,75 @@ private fun ClearLocalDataDialog(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Row(modifier = Modifier.padding(top = 16.dp)) {
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
+                role = GlassDialogButtonRole.Normal,
                 onClick = onDismiss,
             ) {
                 Text("取消")
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Button(
+            GlassDialogButton(
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    color = MiuixTheme.colorScheme.error,
-                    contentColor = MiuixTheme.colorScheme.onError,
-                ),
+                role = GlassDialogButtonRole.Destructive,
                 onClick = onConfirm,
             ) {
                 Text("清空")
             }
         }
     }
+}
+
+
+/**
+ * 多选下拉条目（「积分以万为单位显示」）：0.9.5 的 `GlassDropdownPreference` 只有单选
+ * `selectedIndex`，放不下"三个页面各自要不要折成万"这种多选，所以照它的样子用
+ * `BasicComponent` + `GlassPopup` 搭一个：弹层经根宿主渲染、点条目只回调不收起，
+ * 勾/取消由调用方按当前值算（多选可以连着点）。
+ */
+@Composable
+private fun ScoreUnitDropdownPreference(
+    title: String,
+    items: List<ScoreUnitTarget>,
+    selected: Set<ScoreUnitTarget>,
+    onToggle: (ScoreUnitTarget) -> Unit,
+    startAction: @Composable () -> Unit,
+    insideMargin: PaddingValues,
+) {
+    val menu = rememberGlassMenuState()
+    val dismiss = remember(menu) { menu::dismiss }
+    val backdrop = LocalPageBackdrop.current
+    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
+
+    GlassMenuLayer(menu) {
+        GlassPopup(
+            show = menu.isOpen,
+            onDismissRequest = dismiss,
+            anchorBounds = anchorBounds,
+            backdrop = backdrop,
+            horizontalAlignment = Alignment.End,
+        ) {
+            items.forEach { target ->
+                GlassPopupItem(
+                    text = target.label,
+                    selected = target in selected,
+                    onClick = { onToggle(target) },
+                )
+            }
+        }
+    }
+
+    BasicComponent(
+        modifier = Modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() },
+        title = title,
+        startAction = startAction,
+        insideMargin = insideMargin,
+        role = Role.DropdownList,
+        onClick = { if (menu.isOpen) dismiss() else menu.open() },
+        endActions = {
+            DropdownArrowEndAction(actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions)
+        },
+    )
 }
 
 /** 一组的容器：条目自己带内边距，这里只负责把它们圈成一张卡。 */

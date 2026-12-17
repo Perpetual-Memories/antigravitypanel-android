@@ -46,6 +46,36 @@ data class DifficultyCount(
 )
 
 /**
+ * 僵尸猎场积分权重。
+ *
+ * 只认这四档：英雄 1 / 炼狱 2 / 超限 3 / 折磨 4。
+ * 普通、困难、挑战（塔防的默认关归一过来的）都不计分 —— 用户给的口径里没有它们。
+ */
+private val HUNT_SCORE_WEIGHTS: Map<String, Int> = mapOf(
+    "英雄" to 1,
+    "炼狱" to 2,
+    "超限" to 3,
+    "折磨" to 4,
+)
+
+/**
+ * 一张图的「僵尸猎场积分」= Σ 各难度通关数 × 权重。
+ *
+ * ⚠️ 分子跟着卡片的数字走，分母不能用错：
+ * - **官方口径**（[MapStatEntry.official]）下 [DifficultyCount.total] 就是该难度的
+ *   **通关数**（`center.user.map.stats` 的 `mapModeData`），直接乘；
+ * - **本地兜底**时 [DifficultyCount.total] 是**场次**（含没打完 / 输了的），
+ *   通关数在 [DifficultyCount.win]，所以改用 win —— 否则打一半退出的局也会攒积分。
+ *
+ * 难度名是 [difficultyBucketOf] 归一后的档位名（折磨I~VI 已经折成「折磨」），
+ * 不用再处理原始名。
+ */
+fun MapStatEntry.huntScore(): Int = byDifficulty.sumOf { count ->
+    val weight = HUNT_SCORE_WEIGHTS[count.name] ?: return@sumOf 0
+    weight * if (official) count.total else count.win
+}
+
+/**
  * 按地图聚合。
  *
  * 数据源是**本地库**而不是 `center.user.map.stats`：后者要按模式传中文参数、

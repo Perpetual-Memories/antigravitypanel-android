@@ -55,15 +55,20 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.icon.symbol.Import
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
 
 /**
  * 签到页里「超核组队活动」那一块。
@@ -85,7 +90,6 @@ fun SupercoreSection(
     onConfirmTeam: () -> Unit,
     /** 切到「领奖记录」时拉官方记录。 */
     onLoadRecords: () -> Unit,
-    onConsumeNotice: () -> Unit,
 ) {
     var sheet by remember { mutableStateOf(false) }
     var confirmTeamDialog by remember { mutableStateOf(false) }
@@ -116,14 +120,33 @@ fun SupercoreSection(
                     Text("配置超核活动")
                 }
             } else {
-                val done = state.available && !state.status.stale && !state.status.notStarted &&
-                    state.status.signedToday && state.status.tasksDone
+                // 签到打满之后「今天签没签到」这件事就不存在了（服务端不再下发签到 flow），
+                // 所以当天进度改看 settledToday（今天这一轮领积分 + 抽奖跑完了没），
+                // 状态文案按"期"再分一层：打满 → 已完成 / 签到已满，没打满才看今天。
+                val periodDone = state.available && !state.status.notStarted &&
+                    state.status.periodComplete
+                val done = periodDone || (
+                    state.available && !state.status.stale && !state.status.notStarted &&
+                        state.status.tasksDone &&
+                        if (state.status.signDone) {
+                            state.status.settledToday
+                        } else {
+                            state.status.signedToday
+                        }
+                    )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = when {
                             state.loading && !state.available -> "同步中…"
                             state.status.notStarted -> "活动还没开始"
+                            // 活动已结束（40004）：不是"今天没签"，是这一期没了。
+                            // 排在 `!available` 前面，否则冷启动没缓存时会先说一句"还没拿到状态"。
+                            state.status.ended -> "活动已结束"
                             !state.available -> "还没拿到状态"
+                            periodDone -> "当期活动已完成"
+                            // 签到打满是"这一期"的事实，跨天也不失效，所以排在 stale 前面
+                            state.status.signDone -> "签到已满 " +
+                                "${state.status.signClaimed}/${state.status.signTotal}"
                             state.status.stale -> "还没拿到今天的状态"
                             state.status.signedToday -> "今天已签到"
                             else -> "今天还没签到"
@@ -147,7 +170,12 @@ fun SupercoreSection(
                 }
 
                 Text(
-                    text = if (state.running) "正在领任务积分、签到并抽奖…" else supercorePlanLine(state.plan),
+                    text = when {
+                        // 签到天数打满之后就没签到这一步了，别再说"正在签到"
+                        state.running && state.status.signDone -> "正在领任务积分并抽奖…"
+                        state.running -> "正在领任务积分、签到并抽奖…"
+                        else -> supercorePlanLine(state.plan)
+                    },
                     modifier = Modifier.padding(top = 6.dp),
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -164,7 +192,9 @@ fun SupercoreSection(
                     )
                 }
 
-                if (state.available) {
+                // 活动已结束时上面那行标题已经说明白，不再重复一句红字；
+                // 四格数字也一起收起来 —— 那一期已经作废，摆着只会被当成"还能领"。
+                if (state.available && !state.status.ended) {
                     InfoGrid(
                         items = buildList {
                             add("积分" to (state.status.points?.toString() ?: "—"))
@@ -200,7 +230,7 @@ fun SupercoreSection(
                     )
                 }
 
-                if (state.error != null) {
+                if (state.error != null && !state.status.ended) {
                     Text(
                         text = state.error,
                         modifier = Modifier.padding(top = 12.dp),
@@ -230,34 +260,13 @@ fun SupercoreSection(
         }
     }
 
-    // 自动跑出来的结果只在这个页面弹：概览页不挂这个弹层，冷启动也不会被打断
-    state.notice?.let { notice ->
-        WindowDialog(
-            show = true,
-            title = "超核组队活动",
-            onDismissRequest = onConsumeNotice,
-        ) {
-            Column {
-                Text(
-                    text = notice,
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Button(
-                    modifier = Modifier
-                        .padding(top = 16.dp)
-                        .fillMaxWidth(),
-                    onClick = onConsumeNotice,
-                ) {
-                    Text("好的")
-                }
-            }
-        }
-    }
+    // 自动跑出来的结果**不再在这一页弹**：统一由概览页那层 Snackbar 说
+    // （见 `SignInCelebration`）。冷启动那一轮也不会被一个对话框挡住。
 
     // 确认成团不可逆：成员会被锁定，不能退出或更换，所以必须先弹一次
     if (confirmTeamDialog) {
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = "确认成团",
             onDismissRequest = { confirmTeamDialog = false },
@@ -269,15 +278,15 @@ fun SupercoreSection(
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Row(modifier = Modifier.padding(top = 16.dp)) {
-                    Button(
+                    GlassDialogButton(
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(),
+                        role = GlassDialogButtonRole.Normal,
                         onClick = { confirmTeamDialog = false },
                     ) {
                         Text("取消")
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Button(
+                    GlassDialogButton(
                         modifier = Modifier.weight(1f),
                         onClick = {
                             confirmTeamDialog = false
@@ -359,11 +368,12 @@ private fun SupercoreSheet(
         if (show && tab == 1) onLoadRecords()
     }
 
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "超核组队活动",
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         // 两个 Tab 共用「同一块固定高度的内容区 + 同一根底栏」，切 Tab 时弹层高度不跳。
         // 内容区高度按可用空间算：正常是 480dp，键盘弹起时自己缩，不会把底栏顶出去。
         //
@@ -381,11 +391,9 @@ private fun SupercoreSheet(
                 // 照 Miuix 示例应用里 5/6 个 tab 的写法：**Card 里放 TabRowWithContour**。
                 // 卡片是 surfaceContainer、分段条是 surface、选中药丸是 surfaceContainer，
                 // 所以选中的那个像从卡片里"挖"出来 —— 和示例的层级一致。
-                Card(
+                GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.defaultColors(
-                        color = MiuixTheme.colorScheme.surfaceContainer,
-                    ),
+                    cornerRadius = 16.dp,
                     insideMargin = PaddingValues(
                         horizontal = SUPERCORE_TAB_CARD_PADDING,
                         vertical = SUPERCORE_TAB_CARD_PADDING,
@@ -474,7 +482,7 @@ private fun SupercoreActionBar(
             onClick = { pickHar() },
         ) {
             Icon(
-                imageVector = MiuixIcons.Import,
+                imageVector = MiuixIcons.Symbol.Import.imageVector,
                 contentDescription = "从抓包文件导入",
                 modifier = Modifier.size(22.dp),
                 tint = Color.White,
@@ -549,7 +557,7 @@ private fun SupercoreSettingsPane(
         )
 
         val credentialInput = credentialState.text.toString()
-        TextField(
+        GlassTextField(
             state = credentialState,
             label = "请求头（T-OPENID / T-ACCESS-TOKEN）",
             modifier = Modifier.fillMaxWidth(),
@@ -560,7 +568,7 @@ private fun SupercoreSettingsPane(
                     enabled = credentialInput.isNotBlank(),
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Ok,
+                        imageVector = MiuixIcons.Symbol.Ok.imageVector,
                         contentDescription = "保存凭证",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
@@ -597,9 +605,9 @@ private fun SupercoreSettingsPane(
         // 风险提示放在开关上方：先看清风险，再决定要不要开自动
         RiskNotice()
 
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+            cornerRadius = 16.dp,
         ) {
             SwitchPreference(
                 checked = autoRun,
@@ -648,9 +656,9 @@ private fun RoleCard(
         )
         return
     }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+        cornerRadius = 16.dp,
     ) {
         Column {
             BasicComponent(insideMargin = SettingsItemMargin) {
@@ -683,7 +691,7 @@ private fun RoleCard(
                         }
                         if (role.key == selected.key) {
                             Icon(
-                                imageVector = MiuixIcons.Ok,
+                                imageVector = MiuixIcons.Symbol.Ok.imageVector,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = signInAccentColor(),
@@ -767,11 +775,11 @@ private fun SupercoreRecordsPane(
                 color = MiuixTheme.colorScheme.error,
             )
         }
-        Card(
+        GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+            cornerRadius = 16.dp,
         ) {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(records) { record ->
@@ -822,7 +830,8 @@ private fun ClearSupercoreCredentialDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "清除凭证",
         onDismissRequest = onDismiss,
@@ -834,20 +843,17 @@ private fun ClearSupercoreCredentialDialog(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Row(modifier = Modifier.padding(top = 16.dp)) {
-                Button(
+                GlassDialogButton(
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(),
+                    role = GlassDialogButtonRole.Normal,
                     onClick = onDismiss,
                 ) {
                     Text("取消")
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Button(
+                GlassDialogButton(
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        contentColor = Color.White,
-                    ),
+                    role = GlassDialogButtonRole.Destructive,
                     onClick = onConfirm,
                 ) {
                     Text("清除")

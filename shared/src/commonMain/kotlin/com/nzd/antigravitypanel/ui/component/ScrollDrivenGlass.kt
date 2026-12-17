@@ -29,27 +29,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nzd.antigravitypanel.ui.component.liquid.lens
 import com.nzd.antigravitypanel.ui.component.liquid.vibrancy
+import com.nzd.antigravitypanel.ui.component.luna.LunaBottomBarMaterial
+import com.nzd.antigravitypanel.ui.component.luna.lunaTopBarGlass
 import com.nzd.antigravitypanel.ui.theme.isInDarkTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
-import top.yukonga.miuix.kmp.blur.highlight.Highlight
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.LocalOverScrollState
 import kotlin.math.PI
@@ -185,57 +181,6 @@ private fun glassShouldShow(
     return contentOffset >= 0f && overScrollActive
 }
 
-/**
- * 一颗顶栏玻璃的位置。
- *
- * 玻璃**画在 Miuix 顶栏外面**那层不被裁的 overlay 上（顶栏自带 `clipToBounds()`，
- * 会把溢出到 42dp 之外的阴影切成一条直边），但位置得照顶栏槽位里那个
- * [TopBarGlassPlaceholder] 报上来的坐标摆 —— 所以要有这么个中间人。
- */
-// ⚠️ 这个类是 public：BlurredBar 是 public 的，它的参数类型不能是 internal
-// （编译器会报 "'public' function exposes its 'internal' parameter type"）。
-class TopBarGlassAnchor {
-    private var _rootOffset by mutableStateOf(IntOffset.Zero)
-    private var _rootSize by mutableStateOf(IntSize.Zero)
-    private var _placed by mutableStateOf(false)
-
-    /** 这组玻璃该出现的根坐标（左上角）。 */
-    val rootOffset: IntOffset get() = _rootOffset
-
-    /** 占位量出来的尺寸。右侧那组要按**右边缘**对齐，光有左上角不够。 */
-    val rootSize: IntSize get() = _rootSize
-
-    /** 占位的右边缘（根坐标）。右侧玻璃按它对齐，才能贴着 Miuix 的 `ActionIconPadding`。 */
-    val rightEdge: Int get() = _rootOffset.x + _rootSize.width
-
-    /** 占位还没量过时为 false：那时先不画，免得先在错误位置闪一下。 */
-    val placed: Boolean get() = _placed
-
-    fun update(rootPosition: Offset, size: IntSize) {
-        _rootOffset = IntOffset(rootPosition.x.roundToInt(), rootPosition.y.roundToInt())
-        _rootSize = size
-        _placed = true
-    }
-}
-
-/**
- * 顶栏槽位里的占位：撑住标题的位置，同时把"这颗玻璃该摆在哪"报给 [anchor]。
- *
- * 尺寸必须和真玻璃一致（默认 [TOP_BAR_GLASS_SIZE]），标题才不会挪位。
- */
-@Composable
-internal fun TopBarGlassPlaceholder(
-    anchor: TopBarGlassAnchor,
-    modifier: Modifier = Modifier,
-    width: Dp = TOP_BAR_GLASS_SIZE,
-) {
-    Box(
-        modifier = modifier
-            .size(width = width, height = TOP_BAR_GLASS_SIZE)
-            .onGloballyPositioned { anchor.update(it.positionInRoot(), it.size) },
-    )
-}
-
 private const val GLASS_SHOW_RESPONSE = 0.6f
 private const val GLASS_HIDE_RESPONSE = 0.4f
 
@@ -245,7 +190,7 @@ private const val GLASS_HIDE_RESPONSE = 0.4f
  * Folme 的 response 说的是"多久收束"，折成 Compose 的刚度约等于 (2π / response)²；
  * dampingRatio = 1 是临界阻尼、不回弹 —— 按钮底下一层背景如果收尾时在晃，一眼就看得出来。
  */
-private fun glassProgressSpec(showing: Boolean): AnimationSpec<Float> {
+internal fun glassProgressSpec(showing: Boolean): AnimationSpec<Float> {
     val response = if (showing) GLASS_SHOW_RESPONSE else GLASS_HIDE_RESPONSE
     val stiffness = (2.0 * PI / response).pow(2.0).toFloat()
     return spring(dampingRatio = 1f, stiffness = stiffness)
@@ -306,15 +251,9 @@ internal fun TopBarGlassChip(
     val onDrawSurface: (DrawScope.() -> Unit)? = remember(containerColor) {
         { drawCircle(containerColor) }
     }
-    // 边缘光：参考实现是用 `edgeLight(...)` 单独挂一层描边高光，
-    // Miuix 把这事做进了 `drawBackdrop` 的 highlight 里，
-    // 玻璃类小圆片对应的预设就是 GlassStrokeSmall（有 light / dark 两版）。
-    // 同样必须记住：它是按引用比较的字段之一。
-    val highlight: BackdropEffectScope.() -> Highlight = remember(darkTheme) {
-        {
-            if (darkTheme) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight
-        }
-    }
+    // 边缘光：0.9.5 起由 `drawBackdrop` 的 onDrawFront 调 `drawEdgeStroke` 绘制，
+    // 玻璃类小圆片对应的预设就是 GlassEdgeStrokes.Small（有 light / dark 两版）。
+    val edgeStroke = if (darkTheme) GlassEdgeStrokes.SmallDark else GlassEdgeStrokes.SmallLight
 
     Box(
         // 阴影挂在外层：**不能**放在下面材质那颗 graphicsLayer 里 ——
@@ -329,7 +268,7 @@ internal fun TopBarGlassChip(
                 backdrop = backdrop,
                 shape = GlassShapeBlock,
                 effects = GlassEffects,
-                highlight = highlight,
+                onDrawFront = { drawEdgeStroke(GlassShapeBlock(), edgeStroke, alpha = glassAlpha) },
                 // 材质自己那一层的 alpha：参考实现就是这么写的（`layerBlock` 只写 alpha）。
                 // 这层是**材质自己**的大小，它不往边界外画，所以不会触发上面那个裁剪问题。
                 layerBlock = { alpha = glassAlpha },
@@ -346,6 +285,21 @@ internal fun TopBarGlassChip(
 }
 
 /**
+ * 顶栏玻璃用哪套材质。
+ *
+ * 两套都要 backdrop（采样源），区别只在"拿到背景像素之后怎么改"：
+ * - [Nexio]：`vibrancy + blur + lens`，边缘折射是靠一个位移量做的；
+ * - [Luna]：三层颜色混合 + SDF 超椭圆折射 + 双光源边缘光（Luna v1.1.3 的柔光玻璃）。
+ *
+ * wiki 页用 [Luna]：那一页背后就是一整颗网页，只有这套材质的折射 / 低频颜色采样
+ * 才压得住五颜六色的页面；其余页面背景是卡片和留白，用 [Nexio] 更轻。
+ */
+internal enum class TopBarGlassMaterial {
+    Nexio,
+    Luna,
+}
+
+/**
  * 顶栏右侧那颗**胶囊**玻璃底，里面横排好几颗按钮（刷新 / 倒退 / 更多）。
  *
  * 和 [TopBarGlassChip] 的唯一区别是形状：圆给单颗图标用，胶囊给一组用 ——
@@ -358,6 +312,7 @@ internal fun TopBarGlassCapsule(
     modifier: Modifier = Modifier,
     height: Dp = TOP_BAR_GLASS_SIZE,
     progress: State<Float> = LocalTopBarGlassProgress.current,
+    material: TopBarGlassMaterial = TopBarGlassMaterial.Nexio,
     content: @Composable RowScope.() -> Unit,
 ) {
     val glassAlpha = progress.value
@@ -374,12 +329,8 @@ internal fun TopBarGlassCapsule(
             )
         }
     }
-    // 和 [TopBarGlassChip] 同一个 highlight：胶囊两端是半圆，边缘光要跟着走一圈。
-    val highlight: BackdropEffectScope.() -> Highlight = remember(darkTheme) {
-        {
-            if (darkTheme) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight
-        }
-    }
+    // 和 [TopBarGlassChip] 同一支边缘光：胶囊两端是半圆，边缘光要跟着走一圈。
+    val edgeStroke = if (darkTheme) GlassEdgeStrokes.SmallDark else GlassEdgeStrokes.SmallLight
 
     Box(
         // 阴影同样挂在外层：胶囊比圆更容易被裁 —— 两端圆弧处的柔光最明显。
@@ -388,22 +339,32 @@ internal fun TopBarGlassCapsule(
             .glassDropShadow(glassAlpha = glassAlpha, darkTheme = darkTheme),
         contentAlignment = Alignment.Center,
     ) {
-        val material = if (backdrop != null) {
-            Modifier.drawBackdrop(
+        val materialModifier = when {
+            // Luna 柔光玻璃：三层颜色 + 折射 + 双光源 rim。**必须有 backdrop**，
+            // 没有采样源时它画出来只是色片，不如直接走下面的兜底。
+            backdrop != null && material == TopBarGlassMaterial.Luna -> Modifier.lunaTopBarGlass(
+                backdrop = backdrop,
+                darkTheme = darkTheme,
+                material = LunaBottomBarMaterial.SoftLightGlass,
+                shape = CapsuleShape,
+                alpha = glassAlpha,
+            )
+
+            backdrop != null -> Modifier.drawBackdrop(
                 backdrop = backdrop,
                 shape = CapsuleShapeBlock,
                 effects = GlassEffects,
-                highlight = highlight,
+                onDrawFront = { drawEdgeStroke(CapsuleShapeBlock(), edgeStroke, alpha = glassAlpha) },
                 layerBlock = { alpha = glassAlpha },
                 onDrawSurface = onDrawSurface,
             )
-        } else {
-            Modifier
+
+            else -> Modifier
                 .graphicsLayer { alpha = glassAlpha }
                 .background(color = containerColor, shape = CapsuleShape)
         }
         Row(
-            modifier = Modifier.height(height).then(material),
+            modifier = Modifier.height(height).then(materialModifier),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
@@ -447,11 +408,7 @@ internal fun TopBarGlassCapsuleSurface(
             )
         }
     }
-    val highlight: BackdropEffectScope.() -> Highlight = remember(darkTheme) {
-        {
-            if (darkTheme) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight
-        }
-    }
+    val edgeStroke = if (darkTheme) GlassEdgeStrokes.SmallDark else GlassEdgeStrokes.SmallLight
 
     Box(
         modifier = modifier.glassDropShadow(
@@ -467,7 +424,7 @@ internal fun TopBarGlassCapsuleSurface(
                     backdrop = backdrop,
                     shape = CapsuleShapeBlock,
                     effects = GlassEffects,
-                    highlight = highlight,
+                    onDrawFront = { drawEdgeStroke(CapsuleShapeBlock(), edgeStroke, alpha = glassAlpha) },
                     layerBlock = { alpha = glassAlpha },
                     onDrawSurface = onDrawSurface,
                 )
@@ -480,43 +437,6 @@ internal fun TopBarGlassCapsuleSurface(
         // 玻璃先画、内容后画：玻璃是"底"，不能压住头像和昵称
         Box(modifier = material)
         content()
-    }
-}
-
-/**
- * 二级页顶栏左侧的返回按钮，套同一颗 [TopBarGlassChip]。
- *
- * ⚠️ 显隐判据**和右侧那些按钮完全一致**：页面停在顶部时没有玻璃，内容滚过阈值
- * 才淡入。所以这里必须显式收一份 [scrollBehavior] —— 二级页不像一级页（`AppContent`
- * 的 `RootPage`）那样在外层 Provide [LocalTopBarGlassProgress]，不传的话拿到的
- * 就是那个恒为 1 的默认值，
- * 玻璃会变成常驻，和右侧对不上。
- *
- * 判据本身见 [rememberTopBarGlassProgress]：读的是 `TopAppBarState.contentOffset`
- * （`SmallTopAppBar` 虽然把顶栏钉住了，但仍保留 contentOffset，所以照样触发）。
- *
- * @param scrollBehavior 这一页传给顶栏的那份滚动行为。传 null 时退回读
- *   [LocalTopBarGlassProgress]（一级页已经在外层 Provide 过一份）。
- */
-@Composable
-internal fun TopBarGlassBackButton(
-    onBack: () -> Unit,
-    scrollBehavior: ScrollBehavior? = null,
-    modifier: Modifier = Modifier,
-) {
-    val progress = if (scrollBehavior != null) {
-        rememberTopBarGlassProgress(scrollBehavior)
-    } else {
-        LocalTopBarGlassProgress.current
-    }
-    TopBarGlassChip(modifier = modifier, progress = progress) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = MiuixIcons.Back,
-                contentDescription = "返回",
-                tint = MiuixTheme.colorScheme.onSurface,
-            )
-        }
     }
 }
 

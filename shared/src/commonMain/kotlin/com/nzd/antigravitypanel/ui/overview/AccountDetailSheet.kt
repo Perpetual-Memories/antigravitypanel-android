@@ -42,13 +42,17 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Scan
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.icon.symbol.Import
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 
 /**
  * 概览里点凭证状态卡弹出的「账号详细信息」。
@@ -110,7 +114,8 @@ fun AccountDetailSheet(
 
     val openId = cookie?.openid.orEmpty()
 
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "账号详细信息",
         allowDismiss = !saving,
@@ -128,7 +133,7 @@ fun AccountDetailSheet(
             } else {
                 IconButton(onClick = { pickHar() }, enabled = !saving) {
                     Icon(
-                        imageVector = MiuixIcons.Import,
+                        imageVector = MiuixIcons.Symbol.Import.imageVector,
                         contentDescription = "从 HAR 文件导入 Cookie",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
@@ -140,14 +145,14 @@ fun AccountDetailSheet(
         endAction = {
             IconButton(onClick = onScanClick, enabled = !saving) {
                 Icon(
-                    imageVector = MiuixIcons.Scan,
+                    imageVector = MiuixIcons.Symbol.Scan.imageVector,
                     contentDescription = "扫码登录",
                     tint = MiuixTheme.colorScheme.onSurface,
                 )
             }
         },
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -160,7 +165,7 @@ fun AccountDetailSheet(
         ) {
             HintCard(loggedIn = loggedIn)
 
-            TextField(
+            GlassTextField(
                 state = cookieState,
                 label = "Cookie",
                 modifier = Modifier.fillMaxWidth(),
@@ -179,7 +184,7 @@ fun AccountDetailSheet(
                             CircularProgressIndicator(progress = null, size = 20.dp, strokeWidth = 2.dp)
                         } else {
                             Icon(
-                                imageVector = MiuixIcons.Ok,
+                                imageVector = MiuixIcons.Symbol.Ok.imageVector,
                                 contentDescription = "保存 Cookie",
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -193,7 +198,7 @@ fun AccountDetailSheet(
             // 输入框保持 disabled，上面盖一层透明的可点击 Box 来接点击——
             // Box 的子节点是后加的先命中，禁用态的输入框不会吃掉这次点击。
             Box(modifier = Modifier.fillMaxWidth()) {
-                TextField(
+                GlassTextField(
                     state = openIdState,
                     label = "ACCOUNT ID（点击复制）",
                     modifier = Modifier.fillMaxWidth(),
@@ -243,7 +248,7 @@ fun AccountDetailSheet(
                         onClick = { pickHar() },
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Import,
+                            imageVector = MiuixIcons.Symbol.Import.imageVector,
                             contentDescription = "从 HAR 文件导入 Cookie",
                             modifier = Modifier.size(22.dp),
                             tint = Color.White,
@@ -281,9 +286,10 @@ fun AccountDetailSheet(
 @Composable
 private fun HintCard(loggedIn: Boolean) {
     val dark = isInDarkTheme()
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
+        cornerRadius = 16.dp,
+        colors = GlassCardDefaults.colors(
             color = if (dark) Color(0xFF3A2D12) else Color(0xFFFFF3D6),
         ),
     ) {

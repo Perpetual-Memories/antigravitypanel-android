@@ -5,8 +5,13 @@ package com.nzd.antigravitypanel.ui.component
  *
  * 不做成通用工具是刻意的——只有关于页用到，泛化成"平台能力层"只会多一层没人用的抽象。
  */
-expect fun openUrl(url: String)
-
+/**
+ * 用系统"打开链接"的方式启动一条 Uri，返回有没有成功拉起。
+ *
+ * 返回值对**用户自己填的深度链接**（`shortx://…`）很要紧：填错 scheme 时系统那侧
+ * 根本没应用能接手，静默失败会让人以为按钮坏了。普通外链没人看返回值，忽略即可。
+ */
+expect fun openUrl(url: String): Boolean
 /** 复制文本到剪贴板。QQ 群号这种东西用户是要去别处粘贴的，只能靠复制。 */
 expect fun copyToClipboard(text: String, label: String)
 

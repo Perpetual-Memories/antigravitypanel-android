@@ -4,12 +4,15 @@ import com.nzd.antigravitypanel.data.credential.MiniProgramCredential
 import com.nzd.antigravitypanel.data.db.MatchDao
 import com.nzd.antigravitypanel.data.remote.NzApi
 import com.nzd.antigravitypanel.data.remote.dto.GameConfigDto
+import com.nzd.antigravitypanel.data.remote.dto.GoldenDropDto
 import com.nzd.antigravitypanel.data.remote.dto.MapItemDto
 import com.nzd.antigravitypanel.data.remote.ApiException
 import com.nzd.antigravitypanel.data.remote.CookieExpiredException
 import com.nzd.antigravitypanel.data.remote.MissingCredentialException
 import com.nzd.antigravitypanel.data.remote.ProtocolException
 import com.nzd.antigravitypanel.data.remote.dto.MapStatsDto
+import com.nzd.antigravitypanel.data.repo.DropLogCache
+import com.nzd.antigravitypanel.data.repo.DropLogCacheCodec
 import com.nzd.antigravitypanel.data.repo.MapDropsCacheCodec
 import com.nzd.antigravitypanel.data.repo.MapStatsCacheCodec
 import com.nzd.antigravitypanel.data.repo.toDropsCache
@@ -112,6 +115,11 @@ class MapDistributionViewModel(
     statsSeed: String? = null,
     /** 同上，掉落物那份。 */
     dropsSeed: String? = null,
+    /**
+     * 金品掉落记录那份（`DropLogCache` 的 JSON）。理由同上：
+     * 二级页一打开就该有东西看，而不是先空一屏。
+     */
+    dropLogSeed: String? = null,
     /** 与 refresh(cookie) 同源的当前凭证 owner；空账号的本地兜底也是空列表。 */
     private val ownerOpenId: StateFlow<String?> = MutableStateFlow(null),
 ) {
@@ -329,6 +337,16 @@ class MapDistributionViewModel(
                 _dropsLoaded.value = true
             }
         }
+        // 已经拉到过就不再拿磁盘上的旧值盖掉它（导入备份后这条会被再调一次）
+        if (!_goldenLoaded.value) {
+            val raw = runCatching { store.read(StoreKey.DROP_LOG_CACHE) }.getOrNull()
+            val restored = raw?.let { DropLogCacheCodec.decode(it) }
+            if (restored != null && restored.items.isNotEmpty()) {
+                _goldenItems.value = restored.items
+                _goldenTotal.value = maxOf(restored.total, restored.items.size)
+                _goldenLoaded.value = true
+            }
+        }
     }
 
     /**
@@ -344,8 +362,14 @@ class MapDistributionViewModel(
             _officialStats.value = emptyMap()
             _drops.value = emptyMap()
             _dropsLoaded.value = false
+            // 掉落记录跟着账号走，没凭证时不能留着上一个号的那几件
+            _goldenItems.value = emptyList()
+            _goldenTotal.value = 0
+            _goldenLoaded.value = false
             _officialError.value = NO_CREDENTIAL_TEXT
             _dropError.value = NO_CREDENTIAL_TEXT
+            _goldenError.value = NO_CREDENTIAL_DROPS_TEXT
+            goldenPending = false
             return
         }
         // 和别处一样自己先挂一遍，不依赖"宿主什么时候设过"这种隐式先后关系
@@ -354,6 +378,8 @@ class MapDistributionViewModel(
         loadOfficial(force = true)
         // 掉落物带"已解锁"标记，是跟账号走的，换号要重拉
         loadDrops(force = true)
+        // 二级页在手快的时候会先于凭证就绪打开（见 [goldenPending]），补那一发
+        if (goldenPending) loadGoldenItems(force = true)
     }
 
     fun setMode(value: GameMode) {
@@ -473,6 +499,107 @@ class MapDistributionViewModel(
         runCatching { store.write(StoreKey.MAP_DROPS_CACHE, raw) }
     }
 
+    // ---------------- 金品掉落记录 ----------------
+
+    /** 冷启动同步 peek 到的那份。只解一次，别在三个属性里各解一遍。 */
+    private val dropLogSeedCache = dropLogSeed?.let { DropLogCacheCodec.decode(it) }
+
+    /**
+     * 掉落记录列表，**服务端已经按时间倒序**（本地再排一次见 [loadGoldenItems]）。
+     *
+     * 不用 `List<MapItemDto>` 那一套：掉落记录是"某年某月某日从哪张图的哪个难度
+     * 掉了什么"，和"这张图有哪些收集品"是两份完全不同的数据。
+     */
+    private val _goldenItems = MutableStateFlow(dropLogSeedCache?.items.orEmpty())
+    val goldenItems: StateFlow<List<GoldenDropDto>> = _goldenItems.asStateFlow()
+
+    /** 服务端给的总条数。UI 用它判断要不要说"只显示了最近 N 条"。 */
+    private val _goldenTotal = MutableStateFlow(dropLogSeedCache?.total ?: 0)
+    val goldenTotal: StateFlow<Int> = _goldenTotal.asStateFlow()
+
+    /**
+     * 有没有真的拉到过一次。缓存命中也算 —— 那份数据是上一次确认过的真值。
+     *
+     * 得和"拉到了但是空的"分开：空列表 + 没拉到 = 该显示错误/正在拉，
+     * 空列表 + 拉到了 = 这个号确实还没出过金。
+     */
+    private val _goldenLoaded = MutableStateFlow(dropLogSeedCache?.items?.isNotEmpty() == true)
+    val goldenLoaded: StateFlow<Boolean> = _goldenLoaded.asStateFlow()
+
+    private val _goldenError = MutableStateFlow<String?>(null)
+    val goldenError: StateFlow<String?> = _goldenError.asStateFlow()
+
+    private var loadingGolden = false
+
+    /**
+     * 二级页在**凭证就绪之前**就被点开了。
+     *
+     * 冷启动时 `refreshAll` 和用户点顶栏是两条并行的路：手快的话页面先到、
+     * 凭证后挂。那时候 `loadGoldenItems` 只能安静跳过（发出去必然失败），
+     * 但页面不会自己重试 —— 留个记号，等 [refresh] 把 cookie 挂上再补那一发。
+     */
+    private var goldenPending = false
+
+    /**
+     * 拉金品掉落记录。
+     *
+     * **由二级页进入时主动调**（`force = true`）：这条数据不像地图统计那样每次
+     * `refreshAll` 都值得付一次请求，但用户点开"掉落记录"就是想看最新的。
+     * 缓存只负责首帧，不负责新鲜度。
+     *
+     * @param force false 时已经拉过就不再发。失败**不清空已有结果** ——
+     *   断网时至少还能看到上次那几件。
+     */
+    fun loadGoldenItems(force: Boolean = false) {
+        if (loadingGolden) return
+        if (!force && _goldenLoaded.value) return
+        // 凭证还没递过来就别发，等 [refresh]；否则必然摆一句"还没有设置 cookie"
+        if (!credentialResolved) {
+            goldenPending = true
+            return
+        }
+        if (credential == null) {
+            goldenPending = false
+            _goldenError.value = NO_CREDENTIAL_DROPS_TEXT
+            return
+        }
+        goldenPending = false
+        loadingGolden = true
+        scope.launch {
+            runCatching { api.goldenItems() }
+                .onSuccess { response ->
+                    // 服务端已经倒序了，这里再排一次是为了不吃"某天顺序变了"这一套：
+                    // 页面是按时间读的，顺序一乱整列就没有意义
+                    _goldenItems.value = response.list.sortedByDescending { it.dropTimestamp }
+                    // total 可能比 list 大（服务端以后要是改成截断下发）
+                    _goldenTotal.value = maxOf(response.total, response.list.size)
+                    _goldenLoaded.value = true
+                    _goldenError.value = null
+                    persistDropLog()
+                }
+                .onFailure {
+                    // 这句要单独换：describeFailure 给的是「取不到官方统计」，
+                    // 在这一页会让人以为漏看了一张统计表
+                    _goldenError.value = if (it is MissingCredentialException) {
+                        NO_CREDENTIAL_DROPS_TEXT
+                    } else {
+                        describeFailure(it)
+                    }
+                }
+            loadingGolden = false
+        }
+    }
+
+    /** 掉落记录落盘。只在拉到时写，拉失败要留着上一份。 */
+    private suspend fun persistDropLog() {
+        val cache = DropLogCache(
+            items = _goldenItems.value,
+            total = _goldenTotal.value,
+            savedAtSec = currentEpochSeconds(),
+        )
+        runCatching { store.write(StoreKey.DROP_LOG_CACHE, DropLogCacheCodec.encode(cache)) }
+    }
+
     fun close() {
         scope.cancel()
     }
@@ -480,5 +607,13 @@ class MapDistributionViewModel(
     companion object {
         /** 「没有凭证」这句结论。用户看到它就知道该去粘 cookie 了。 */
         private const val NO_CREDENTIAL_TEXT = "还没有设置 cookie，取不到官方统计"
+
+        /**
+         * 掉落记录那份的同一句结论。
+         *
+         * 单独一句而不是复用上面那条：掉落记录页上没有"官方统计"这个东西，
+         * 直接搬过去会让人以为漏看了一张统计表。
+         */
+        private const val NO_CREDENTIAL_DROPS_TEXT = "还没有设置 cookie，取不到掉落记录"
     }
 }

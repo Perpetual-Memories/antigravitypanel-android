@@ -3,6 +3,8 @@ package com.nzd.antigravitypanel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,11 +17,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,14 +34,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +84,7 @@ import com.nzd.antigravitypanel.data.repo.OverviewRepository
 import com.nzd.antigravitypanel.data.settings.MapSeasonFilter
 import com.nzd.antigravitypanel.data.settings.MatchMarks
 import com.nzd.antigravitypanel.data.settings.ScoreUnitTarget
+import com.nzd.antigravitypanel.data.settings.OnboardingConsent
 import com.nzd.antigravitypanel.data.settings.UserSettings
 import com.nzd.antigravitypanel.data.store.AccountScopedKeyValueStore
 import com.nzd.antigravitypanel.data.store.StoreKey
@@ -92,10 +101,11 @@ import com.nzd.antigravitypanel.ui.wiki.WikiBackBridge
 import com.nzd.antigravitypanel.ui.wiki.WikiScreen
 import com.nzd.antigravitypanel.ui.component.BarBackdropContent
 import com.nzd.antigravitypanel.ui.component.BarBlurHost
-import com.nzd.antigravitypanel.ui.component.BlurredBar
 import com.nzd.antigravitypanel.ui.component.LAYER_EXIT_DURATION
 import com.nzd.antigravitypanel.ui.component.LocalBarBlurBackdrop
 import com.nzd.antigravitypanel.ui.component.LocalBarBlurEnabled
+import com.nzd.antigravitypanel.ui.component.GlassMenuHost
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
 import com.nzd.antigravitypanel.ui.component.LocalRootBottomBarPadding
 import com.nzd.antigravitypanel.ui.component.LocalTopBarGlassProgress
 import com.nzd.antigravitypanel.ui.component.MaterialGlyphs
@@ -107,18 +117,18 @@ import com.nzd.antigravitypanel.ui.component.PredictiveNavLayerState
 import com.nzd.antigravitypanel.ui.component.rememberPredictiveNavLayerState
 import com.nzd.antigravitypanel.ui.component.requiresBackdropCapture
 import com.nzd.antigravitypanel.ui.component.TOP_BAR_GLASS_GAP
-import com.nzd.antigravitypanel.ui.component.TopBarGlassAnchor
 import com.nzd.antigravitypanel.ui.component.TopBarGlassChip
-import com.nzd.antigravitypanel.ui.component.TopBarGlassPlaceholder
 import com.nzd.antigravitypanel.ui.component.firstWinChestPainter
 import com.nzd.antigravitypanel.ui.component.appVersionName
-import com.nzd.antigravitypanel.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.nzd.antigravitypanel.ui.component.rememberBinaryFilePicker
+import com.nzd.antigravitypanel.ui.component.rememberTextFilePicker
 import com.nzd.antigravitypanel.ui.component.rememberTextFileSaver
 import com.nzd.antigravitypanel.ui.component.rememberZipFileSaver
+import com.nzd.antigravitypanel.ui.component.rememberBlurBackdrop
 import com.nzd.antigravitypanel.ui.component.rememberTopBarGlassProgress
 import com.nzd.antigravitypanel.ui.detail.MatchDetailScreen
 import com.nzd.antigravitypanel.ui.detail.MatchDetailViewModel
+import com.nzd.antigravitypanel.ui.droplog.DropLogScreen
 import com.nzd.antigravitypanel.ui.history.HistoryScreen
 import com.nzd.antigravitypanel.ui.history.HistoryViewModel
 import com.nzd.antigravitypanel.ui.history.HistoryFilterMenu
@@ -126,31 +136,47 @@ import com.nzd.antigravitypanel.ui.home.HomeViewModel
 import com.nzd.antigravitypanel.ui.mapdist.MapDistributionScreen
 import com.nzd.antigravitypanel.ui.mapdist.MapDistributionViewModel
 import com.nzd.antigravitypanel.ui.mapdist.MapSeasonFilterMenu
+import com.nzd.antigravitypanel.ui.navigation.MainPagerState
 import com.nzd.antigravitypanel.ui.navigation.Navigator
 import com.nzd.antigravitypanel.ui.navigation.Route
+import com.nzd.antigravitypanel.ui.navigation.rememberMainPagerState
 import com.nzd.antigravitypanel.ui.overview.AccountDetailSheet
 import com.nzd.antigravitypanel.ui.overview.AccountManagerSheet
 import com.nzd.antigravitypanel.ui.overview.AccountTopBarChip
 import com.nzd.antigravitypanel.ui.overview.CookieGuideDialog
 import com.nzd.antigravitypanel.ui.overview.OverviewScreen
 import com.nzd.antigravitypanel.ui.overview.OverviewViewModel
+import com.nzd.antigravitypanel.ui.onboarding.OnboardingCookieDialog
+import com.nzd.antigravitypanel.ui.onboarding.OnboardingFlow
+import com.haooz.nexioui.motion.OobeHomeSpringEasing
+import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.nzd.antigravitypanel.ui.qrlogin.QrScannerScreen
 import com.nzd.antigravitypanel.ui.qrlogin.QrShareScreen
 import com.nzd.antigravitypanel.ui.qrlogin.YybQrLoginScreen
 import com.nzd.antigravitypanel.ui.settings.SettingsScreen
 import com.nzd.antigravitypanel.ui.settings.SettingsUiState
+import com.nzd.antigravitypanel.ui.settings.ThemeSettingsActions
 import com.nzd.antigravitypanel.ui.settings.ThemeSettingsScreen
+import com.nzd.antigravitypanel.ui.settings.ThemeSettingsState
 import com.nzd.antigravitypanel.ui.signin.QqGiftViewModel
 import com.nzd.antigravitypanel.ui.signin.SupercoreViewModel
 import com.nzd.antigravitypanel.ui.signin.XinyueViewModel
 import com.nzd.antigravitypanel.ui.signin.SignInScreen
 import com.nzd.antigravitypanel.ui.signin.SignInViewModel
+import com.nzd.antigravitypanel.ui.weekly.WeeklyReportScreen
+import com.nzd.antigravitypanel.ui.weekly.WeeklyReportViewModel
 import com.nzd.antigravitypanel.ui.format.formatCountdownClock
+import com.nzd.antigravitypanel.ui.theme.AppTheme
 import com.nzd.antigravitypanel.ui.theme.ColorMode
 import com.nzd.antigravitypanel.util.currentEpochSeconds
 import com.nzd.antigravitypanel.util.secondsUntilNextServerDayAt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -164,28 +190,41 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Snackbar
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.ListView
-import top.yukonga.miuix.kmp.icon.extended.MapAlbum
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
+import top.yukonga.miuix.kmp.utils.PagerInterceptionMode
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
+import top.yukonga.miuix.kmp.utils.pagerGestureOverride
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.MapAlbum
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.Weeks
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.nzd.antigravitypanel.ui.component.imageVector
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 
 private object Tabs {
     const val OVERVIEW = 0
@@ -229,6 +268,16 @@ internal fun shouldRequestTabScroll(
 private val BottomBarShadowSpace = 16.dp
 
 /**
+ * 悬浮底栏的最大宽度与左右留白。
+ *
+ * 0.9.5 的 `GlassNavigationBar` 默认 `fillMaxWidth()` 铺满整屏：手机上胶囊两端会顶到屏幕边、
+ * 图标间距被摊得很散，平板上更是拉成一整条。照 KernelSU 的做法收一收 ——
+ * 左右各留 24dp、最宽 400dp，每个图标格随之收窄（5 个 tab 时从 ~76dp 降到 ~66dp）。
+ */
+private val BottomBarHorizontalMargin = 24.dp
+private val BottomBarMaxWidth = 400.dp
+
+/**
  * 二级详情页。照 HyperIsland 的 `SettingsDetail`。
  *
  * 这里**不是**导航路由：二级页不进 NavDisplay 的 backStack，而是由
@@ -260,6 +309,23 @@ private enum class AppDetail {
      * 也因为它要跟「代理模式」那个开关配套 —— 用户得能在 App 内就把官方同步掐掉。
      */
     WIKI,
+
+    /**
+     * 金品掉落记录。地图分布顶栏右上角那颗 history 进来。
+     *
+     * 数据源是 `season.report.goldenItems`，和地图分布页的官方统计同一个 api 实例，
+     * 所以直接复用 `mapViewModel`（凭证、落盘缓存都在那边），不为它单开一个 VM。
+     */
+    DROP_LOG,
+
+    /**
+     * 周报（概览 / 猎场 / 塔防）。概览页顶栏那颗榜单图标进来。
+     *
+     * 数据源是 `weekly.report.*` 三个 method —— 它们只在官方小程序那个
+     * **web-view 打开的 H5** 里出现过（`nzm.qq.com/cp/a20260201nzzb/`），
+     * 所以 `IdePage.WeeklyReport` 和 `from_source=5` 是配套的，别单独改其中一个。
+     */
+    WEEKLY_REPORT,
 }
 
 /**
@@ -342,7 +408,16 @@ fun AppContent(
         OverviewViewModel(api, database.matchDao(), accountStore, importState.imported, overviewSeed)
     }
     val historyViewModel = remember(activeOpenId) {
-        HistoryViewModel(database.matchDao(), marks, configRepository.config, bossStats, session.activeOpenId)
+        HistoryViewModel(
+            database.matchDao(),
+            marks,
+            configRepository.config,
+            bossStats,
+            session.activeOpenId,
+            // 传 StateFlow 而不是读好的布尔：这个 VM 是 remember 存下来的，
+            // 传值等于把开关钉死在构造那一刻
+            settings.hideMechaMatches,
+        )
     }
     // 地图分布的官方统计 / 掉落物同样走"合成阶段同步 peek"：
     // 冷启动那一两秒里这一页要先摆上一次确认过的数字，
@@ -353,6 +428,11 @@ fun AppContent(
     val mapDropsSeed = remember(activeOpenId) {
         runCatching { accountStore.peek(StoreKey.MAP_DROPS_CACHE) }.getOrNull()
     }
+    // 掉落记录（地图分布 → 顶栏 history 那个二级页）。同样是合成阶段同步 peek：
+    // 页面一打开就该有内容，不能先空一屏再"唰"地填上
+    val dropLogSeed = remember(activeOpenId) {
+        runCatching { accountStore.peek(StoreKey.DROP_LOG_CACHE) }.getOrNull()
+    }
     val mapViewModel = remember(activeOpenId) {
         MapDistributionViewModel(
             api,
@@ -362,6 +442,7 @@ fun AppContent(
             accountStore,
             mapStatsSeed,
             mapDropsSeed,
+            dropLogSeed,
             session.activeOpenId,
         )
     }
@@ -371,6 +452,15 @@ fun AppContent(
         runCatching { accountStore.peek(SignInViewModel.CACHE_KEY) }.getOrNull()
     }
     val signInViewModel = remember(activeOpenId) { SignInViewModel(api, accountStore, signInSeed) }
+    // 周报的冷启动缓存。和概览/掉落记录同样在合成阶段同步 peek：
+    // 二级页一打开就该有内容，否则先空一屏再"唰"地填上。
+    // 缓存里带 dtstatdate，跨周就作废（见 WeeklyReportViewModel 的 init）。
+    val weeklySeed = remember(activeOpenId) {
+        runCatching { accountStore.peek(StoreKey.WEEKLY_REPORT_CACHE) }.getOrNull()
+    }
+    val weeklyReportViewModel = remember(activeOpenId) {
+        WeeklyReportViewModel(api, accountStore, weeklySeed)
+    }
     // Build 计划。同样走"合成阶段同步 peek"：概览那张卡要在第一帧就画出在养的武器，
     // 放进 LaunchedEffect 的话它会先空一拍，看着像计划丢了
     val buildSeed = remember(activeOpenId) {
@@ -386,8 +476,22 @@ fun AppContent(
     val qqCredentialSeed = remember(activeOpenId) {
         runCatching { accountStore.peek(StoreKey.QQ_COOKIE_RAW) }.getOrNull()
     }
+    // 弹层右上角那两条深度链接。它们和设备有关（不跟账号走），但 peek 走的是同一个
+    // 作用域视图 —— 这两个键在 GLOBAL_KEYS 里，解析出来还是全局那一份。
+    val qqReqableLinkSeed = remember(activeOpenId) {
+        runCatching { accountStore.peek(StoreKey.QQ_DEEPLINK_REQABLE) }.getOrNull()
+    }
+    val qqGameCenterLinkSeed = remember(activeOpenId) {
+        runCatching { accountStore.peek(StoreKey.QQ_DEEPLINK_GAME_CENTER) }.getOrNull()
+    }
     val qqGiftViewModel = remember(activeOpenId) {
-        QqGiftViewModel(accountStore, cachedSeed = qqSeed, credentialSeed = qqCredentialSeed)
+        QqGiftViewModel(
+            accountStore,
+            cachedSeed = qqSeed,
+            credentialSeed = qqCredentialSeed,
+            reqableLinkSeed = qqReqableLinkSeed,
+            gameCenterLinkSeed = qqGameCenterLinkSeed,
+        )
     }
     // 心悦悦享卡：第三套凭证（两个 T-* 请求头），和上面两块都不通用
     val xinyueSeed = remember(activeOpenId) {
@@ -425,6 +529,7 @@ fun AppContent(
             historyViewModel.close()
             mapViewModel.close()
             signInViewModel.close()
+            weeklyReportViewModel.close()
             qqGiftViewModel.close()
             xinyueViewModel.close()
             supercoreViewModel.close()
@@ -466,6 +571,13 @@ fun AppContent(
     val ready by session.ready.collectAsState()
     val retentionMonths by settings.retentionMonths.collectAsState()
     val colorModeSetting by settings.colorMode.collectAsState()
+    val keyColorSetting by settings.keyColor.collectAsState()
+    val paletteStyleSetting by settings.paletteStyle.collectAsState()
+    val colorSpecSetting by settings.colorSpec.collectAsState()
+    val pureBlackBackgroundSetting by settings.pureBlackBackground.collectAsState()
+    val pageScaleSetting by settings.pageScale.collectAsState()
+    val predictiveBackEnabledSetting by settings.predictiveBackEnabled.collectAsState()
+    val pagerGestureModeSetting by settings.pagerGestureMode.collectAsState()
     val autoRefreshMinutes by settings.autoRefreshMinutes.collectAsState()
     val predictiveBackTranslation by settings.predictiveBackTranslation.collectAsState()
     val autoSignIn by settings.autoSignIn.collectAsState()
@@ -474,8 +586,10 @@ fun AppContent(
     val autoClaimXinyueGift by settings.autoClaimXinyueGift.collectAsState()
     val autoSupercore by settings.autoSupercore.collectAsState()
     val topBarAccountEnabled by settings.topBarAccount.collectAsState()
+    val hideOverviewExtraSignIn by settings.hideOverviewExtraSignIn.collectAsState()
     val compositeScoreEnabled by settings.compositeScore.collectAsState()
     val scoreWanTargets by settings.scoreWanTargets.collectAsState()
+    val hideMechaMatches by settings.hideMechaMatches.collectAsState()
     // 「代理模式」：开着的时候所有官方请求全部掐断（读战绩 + 四块签到/领取）。
     // 由 UserSettings 统一算（开关状态 ∪ 本次冷启动被保护的那一轮），
     // 这里只订阅，别自己在 AppContent 里拼条件 —— 拼了就会漏掉某一路。
@@ -489,7 +603,9 @@ fun AppContent(
     val favorite by marks.favorite.collectAsState()
     val buildPlan by buildPlanStore.plan.collectAsState()
 
-    var liquidGlassEnabled by remember { mutableStateOf(true) }
+    // 模糊总开关（设置 → 主题设置 → 界面 → 模糊，也出现在首启引导的基础设置里）。
+    // 落盘在 UserSettings，冷启动第一帧就能拿到真实值。
+    val liquidGlassEnabled by settings.blurEnabled.collectAsState()
     var guideSaving by remember { mutableStateOf(false) }
     var guideError by remember { mutableStateOf<String?>(null) }
     var accountSheet by remember { mutableStateOf(false) }
@@ -539,6 +655,39 @@ fun AppContent(
     DisposableEffect(yybLogin) {
         onDispose { yybLogin.close() }
     }
+
+    // ---- 首次启动引导 ----
+    // 是否已同意「版权及免责声明」：按版本号记录，没记录 / 版本过低就再走一遍引导（同 Nexio 的隐私同意）。
+    // 用 peek 同步取，首帧即可决定显不显示引导。引导本身在根部叠在页面上，见下方 OnboardingFlow。
+    var showOnboarding by remember { mutableStateOf(!OnboardingConsent.hasAgreed(store)) }
+    var onboardingFinishing by remember { mutableStateOf(false) }
+    // 到达完成页才开始组合主界面（预加载）；首帧就绪后完成页的「开始使用」才出现。
+    var mainContentComposed by remember { mutableStateOf(!showOnboarding) }
+    var mainContentLoaded by remember { mutableStateOf(!showOnboarding) }
+    // 手动输入 Cookie 的 Glass 对话框（在根部弹层区渲染，采样根 backdrop）。
+    var onboardingCookieDialog by remember { mutableStateOf(false) }
+    var onboardingCookieSaving by remember { mutableStateOf(false) }
+    var onboardingCookieError by remember { mutableStateOf<String?>(null) }
+    // 引导里导入 HAR 失败等提示（标题「提示」的 Glass 对话框）。
+    var onboardingNotice by remember { mutableStateOf<String?>(null) }
+    // 应用宝二维码页的返回目标：true 回扫码页（从扫码页左下角进），false 回引导登录页。
+    var yybBackToScanner by remember { mutableStateOf(true) }
+    // 引导退场：主界面从 1.36 倍弹到 1 并延迟淡入（Nexio OOBE 同款时序：700ms 弹簧缓动 / 230ms 淡入延迟 60ms）。
+    val mainEnterScale by animateFloatAsState(
+        targetValue = if (onboardingFinishing || !showOnboarding) 1f else 1.36f,
+        animationSpec = tween(700, easing = OobeHomeSpringEasing),
+        label = "onboardingMainEnterScale",
+    )
+    val mainEnterAlpha by animateFloatAsState(
+        targetValue = if (onboardingFinishing || !showOnboarding) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = 230,
+            delayMillis = 60,
+            easing = OobeSinOutEasing,
+        ),
+        label = "onboardingMainEnterAlpha",
+    )
+
     // ---- 二级详情页（HyperIsland 式图层）----
     // 「哪个页」和「是否可见」分开存：退出动画跑的那一瞬间页面还在画，
     // 立刻把 visibleDetail 清成 null 会让内容在动画结束前闪没。
@@ -547,6 +696,11 @@ fun AppContent(
     var visibleMatch by remember { mutableStateOf<String?>(null) }
     var detailShown by remember { mutableStateOf(false) }
     val detailNavState = rememberPredictiveNavLayerState()
+
+    // 根级 backdrop（KernelSU 同款）：`NavDisplay` 那一整层录进离屏层，挂在页面之外的
+    // 弹层（GlassDialog / GlassBottomSheet）通过 LocalPageBackdrop 采样它。
+    // 页面内部的 BarBlurHost 会再提供自己那份更贴近页面内容的局部 backdrop。
+    val rootBackdrop = rememberBlurBackdrop(liquidGlassEnabled)
 
     /**
      * wiki 那一页递过来的「网页后退」能力。系统返回键 / 返回手势要靠它做到
@@ -559,10 +713,35 @@ fun AppContent(
      * ⚠️ 走 [currentEpochSeconds] 而不是系统时钟：单测要能固定时间。
      */
     var wikiExitPromptSec by remember { mutableLongStateOf(0L) }
-    /** 二级页那层之上唯一的 Snackbar 宿主（wiki 的「再按一次退出」用）。 */
+    /**
+     * 二级页那层之上唯一的 Snackbar 宿主。
+     *
+     * 两个来源：wiki 的「再按一次退出」，以及四块签到成功后的结果（见下面那个
+     * [LaunchedEffect]）。必须挂在这一层**之上**，否则会被铺满整屏的二级页盖住。
+     */
     val detailSnackbarHost = remember { SnackbarHostState() }
 
+    /**
+     * 收起当前显示的所有 Snackbar。
+     *
+     * 进入另一个一级 / 二级页面时调用：留在旧页面上的提示对新页面没有意义。
+     * Miuix 的 SnackbarHost 允许几条同时存在（entries 列表），所以这里要循环收，
+     * 不能只收 newest 那一条。
+     */
+    fun dismissSignInSnackbars() {
+        scope.launch {
+            // newestSnackbarData() 只在 visible 的条目里挑；dismiss 会把 visible 置 false，
+            // 所以这个循环能把叠着的几条（包括 wiki 的「再按一次退出」）一起收掉。
+            while (true) {
+                val data = detailSnackbarHost.newestSnackbarData() ?: break
+                data.dismiss()
+            }
+        }
+    }
+
     fun openDetail(detail: AppDetail) {
+        // 进二级页 = 换了一屏，上一屏的提示跟着收掉
+        dismissSignInSnackbars()
         // 两个 state 互斥：不清掉另一个，"上一个页面"会一直优先渲染出来
         visibleMatch = null
         visibleDetail = detail
@@ -573,12 +752,15 @@ fun AppContent(
     }
 
     fun openMatch(roomId: String) {
+        dismissSignInSnackbars()
         visibleDetail = null
         visibleMatch = roomId
         detailShown = true
     }
 
     fun closeDetail() {
+        // 退回一级页同样是"换了一屏"
+        dismissSignInSnackbars()
         // 只关可见性，内容留着——等退出动画跑完再换，不然会闪
         detailShown = false
     }
@@ -652,8 +834,10 @@ fun AppContent(
         mapViewModel.refresh(active)
     }
 
-    LaunchedEffect(colorModeSetting) {
-        if (colorModeSetting != colorMode) onColorModeChange(colorModeSetting)
+    // 引导期间整页固定浅色，系统栏图标按浅色底反色；引导结束后回到实际主题设置。
+    val systemBarColorMode = if (showOnboarding) ColorMode.LIGHT else colorModeSetting
+    LaunchedEffect(systemBarColorMode) {
+        if (systemBarColorMode != colorMode) onColorModeChange(systemBarColorMode)
     }
 
     /**
@@ -719,6 +903,36 @@ fun AppContent(
         if (!restored) return@LaunchedEffect
         if (officialPaused) return@LaunchedEffect
         supercoreViewModel.refresh(autoRun = autoSupercore)
+    }
+
+    // 签到成功的提示。四块签到以前各自在二级页弹 dialog，现在统一收到这里：
+    // 概览页底部一条 Snackbar 说"哪一块签上了、拿到了什么"。
+    //
+    // **一条一个 Snackbar，可以同时显示多条**：Miuix 的 SnackbarHost 是
+    // `LazyColumn(reverseLayout = true)`，每次 showSnackbar 往 entries 头部插一条，
+    // 所以并发调用就像官方示例那样几条摞着显示（最新的贴着底部），每条各自计 4 秒。
+    // ⚠️ 不能 await 上一条再弹下一条 —— 那会变成串行：四块一起完成要 16 秒才轮完，
+    // 也不是示例里的观感。
+    // 切页时由 [dismissSignInSnackbars] 把当前显示的全部收掉。
+    // ⚠️ key 用 [activeOpenId]：切号时 ViewModel 会被整组重建，收集端必须换到新的那组。
+    LaunchedEffect(activeOpenId) {
+        merge(
+            signInViewModel.celebrations,
+            qqGiftViewModel.celebrations,
+            xinyueViewModel.celebrations,
+            supercoreViewModel.celebrations,
+        ).collect { celebration ->
+            // UNDISPATCHED：进 collect 就先把这条塞进 entries 再挂起，
+            // 保证"谁先完成谁先入列"的顺序不被调度器打乱。
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                detailSnackbarHost.showSnackbar(
+                    message = celebration.text,
+                    // 显式点名 Short：Miuix 里就是 4 秒（4000ms），不跟着默认值走，
+                    // 以后上游改默认时长也不会悄悄变。
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
     }
 
     LaunchedEffect(restored, ready, cookie) {
@@ -880,6 +1094,8 @@ fun AppContent(
                     onOpenTheme = { openDetail(AppDetail.THEME) },
                     onOpenBuildPlan = { openDetail(AppDetail.BUILD_PLAN) },
                     onOpenWiki = { openDetail(AppDetail.WIKI) },
+                    onOpenDropLog = { openDetail(AppDetail.DROP_LOG) },
+                    onOpenWeeklyReport = { openDetail(AppDetail.WEEKLY_REPORT) },
                     buildPlan = buildPlan,
                     firstWinCount = overviewState.firstWinCount,
                     overviewViewModel = overviewViewModel,
@@ -898,6 +1114,8 @@ fun AppContent(
                     userSettings = settings,
                     liquidGlassEnabled = liquidGlassEnabled,
                     predictiveBackTranslation = predictiveBackTranslation,
+                    predictiveBackEnabled = predictiveBackEnabledSetting,
+                    pagerGestureMode = pagerGestureModeSetting,
                     // 手动刷新。内容和冷启动那条路径**逐条对齐**（下面每项注释照抄冷启动那边）：
                     // 之前这里只刷了三个 ViewModel，少了 updateCookie、配置表和 qq/心悦那两块，
                     // 结果就是"点了刷新但地图分布还是旧名 / 凭证还是上一次的结论"。
@@ -909,17 +1127,24 @@ fun AppContent(
                         signInAttempt++
                         refreshAll(cookie)
                     },
+                    // 一级页之间滑动 / 点底栏切走时，把还挂着的 Snackbar 收掉
+                    onLeavePage = ::dismissSignInSnackbars,
                     settings = SettingsUiState(
                         retentionMonths = retentionMonths,
                         autoRefreshMinutes = autoRefreshMinutes,
                         topBarAccountEnabled = topBarAccountEnabled,
+                        hideOverviewExtraSignIn = hideOverviewExtraSignIn,
                         scoreWanTargets = scoreWanTargets,
                         compositeScoreEnabled = compositeScoreEnabled,
+                        hideMechaMatches = hideMechaMatches,
                         proxyModeEnabled = proxyModeEnabled,
                     ),
                     onAutoRefreshChange = { scope.launch { settings.setAutoRefreshMinutes(it) } },
                     onRetentionMonthsChange = { scope.launch { settings.setRetentionMonths(it) } },
                     onTopBarAccountChange = { scope.launch { settings.setTopBarAccount(it) } },
+                    onHideOverviewExtraSignInChange = {
+                        scope.launch { settings.setHideOverviewExtraSignIn(it) }
+                    },
                     onScoreUnitToggle = { target ->
                         scope.launch {
                             // 读**当前**值再翻：弹层条目是组合期快照，连点两项时
@@ -931,6 +1156,7 @@ fun AppContent(
                         }
                     },
                     onCompositeScoreChange = { scope.launch { settings.setCompositeScore(it) } },
+                    onHideMechaMatchesChange = { scope.launch { settings.setHideMechaMatches(it) } },
                     onProxyModeChange = { scope.launch { settings.setProxyMode(it) } },
                     onClearLocalData = {
                         scope.launch {
@@ -1056,6 +1282,7 @@ fun AppContent(
                                     onBack = ::closeDetail,
                                     liquidGlassEnabled = liquidGlassEnabled,
                                     predictiveBackTranslation = predictiveBackTranslation,
+                                    predictiveBackEnabled = predictiveBackEnabledSetting,
                                 )
 
                                 AppDetail.BUILD_PLAN -> BuildPlanScreen(
@@ -1079,20 +1306,58 @@ fun AppContent(
                                     // 里面已经判过网页历史，能退就退、不能退才拦。
                                     onBack = { confirmWikiExit() },
                                     backBridge = wikiBack,
+                                    // 顶栏那两颗胶囊是 Luna 柔光玻璃，关掉总开关时
+                                    // 连网页的离屏采样层都不建（见 WikiScreen 类注释）。
+                                    liquidGlassEnabled = liquidGlassEnabled,
+                                )
+
+                                AppDetail.DROP_LOG -> DropLogScreen(
+                                    // 和地图分布页共用一个 VM：掉落记录也走同一个 api 实例，
+                                    // 凭证和落盘缓存都已经在那边就绪
+                                    viewModel = mapViewModel,
+                                    onBack = ::closeDetail,
+                                    liquidGlassEnabled = liquidGlassEnabled,
+                                )
+
+                                AppDetail.WEEKLY_REPORT -> WeeklyReportScreen(
+                                    viewModel = weeklyReportViewModel,
+                                    partition = partitionLabelOf(cookie),
+                                    onBack = ::closeDetail,
+                                    liquidGlassEnabled = liquidGlassEnabled,
                                 )
 
                                 AppDetail.THEME -> ThemeSettingsScreen(
-                                    colorMode = colorModeSetting,
-                                    liquidGlassEnabled = liquidGlassEnabled,
-                                    predictiveBackTranslation = predictiveBackTranslation,
-                                    onColorModeChange = {
-                                        scope.launch { settings.setColorMode(it) }
-                                    },
-                                    onLiquidGlassChange = { liquidGlassEnabled = it },
-                                    onPredictiveBackTranslationChange = {
-                                        scope.launch { settings.setPredictiveBackTranslation(it) }
-                                    },
-                                    onBack = ::closeDetail,
+                                    state = ThemeSettingsState(
+                                        colorMode = colorModeSetting,
+                                        keyColor = keyColorSetting,
+                                        paletteStyle = paletteStyleSetting,
+                                        colorSpec = colorSpecSetting,
+                                        pureBlackBackground = pureBlackBackgroundSetting,
+                                        liquidGlassEnabled = liquidGlassEnabled,
+                                        pageScale = pageScaleSetting,
+                                        predictiveBackEnabled = predictiveBackEnabledSetting,
+                                        pagerGestureMode = pagerGestureModeSetting,
+                                    ),
+                                    actions = ThemeSettingsActions(
+                                        onBack = ::closeDetail,
+                                        onColorModeChange = { scope.launch { settings.setColorMode(it) } },
+                                        onKeyColorChange = { scope.launch { settings.setKeyColor(it) } },
+                                        onPaletteStyleChange = { scope.launch { settings.setPaletteStyle(it) } },
+                                        onColorSpecChange = { scope.launch { settings.setColorSpec(it) } },
+                                        onPureBlackBackgroundChange = {
+                                            scope.launch { settings.setPureBlackBackground(it) }
+                                        },
+                                        onLiquidGlassChange = {
+                                            scope.launch { settings.setBlurEnabled(it) }
+                                        },
+                                        onPageScaleChange = { scope.launch { settings.setPageScale(it) } },
+                                        onPredictiveBackEnabledChange = {
+                                            scope.launch { settings.setPredictiveBackEnabled(it) }
+                                        },
+                                        onPagerGestureModeChange = {
+                                            scope.launch { settings.setPagerGestureMode(it) }
+                                        },
+                                    ),
                                 )
 
                                 null -> Unit
@@ -1104,16 +1369,129 @@ fun AppContent(
         }
     }
 
+    // ---- 引导里的登录：保存语义与账号弹层的 applyCredential 完全一致，只是错误显示在引导自己的弹窗里 ----
+    // 同号更新 token 才原地补一轮；换成另一个 owner 时交给 cookie effect 在新作用域接管。
+    suspend fun saveOnboardingCredential(raw: String): String? {
+        val previousOwner = session.activeOpenId.value
+        return runCatching { session.save(raw) }.fold(
+            onSuccess = { saved ->
+                if (previousOwner == saved.openid) refreshAll(saved)
+                null
+            },
+            onFailure = { e -> e.message ?: "保存失败" },
+        )
+    }
+
+    // 引导里的「导入 HAR」：弹出系统文件选择器，扫描与保存不占主线程；失败提示走 onboardingNotice。
+    val pickOnboardingHar: () -> Unit = rememberTextFilePicker { text ->
+        if (text == null) return@rememberTextFilePicker
+        scope.launch {
+            val scan = withContext(Dispatchers.Default) { scanMiniProgramCookie(text) }
+            val raw = scan.cookie
+            if (raw != null) {
+                saveOnboardingCredential(raw)?.let { onboardingNotice = "登录失败：$it" }
+            } else {
+                onboardingNotice = if (scan.looksLikeHar) {
+                    "这份 HAR 里没有带 openid / access_token 的请求，" +
+                        "要在微信小程序「逆战未来工具箱」里抓一次"
+                } else {
+                    "这个文件读不出 HAR 结构，换一份抓包文件试试"
+                }
+            }
+        }
+    }
+
     val entries = rememberDecoratedNavEntries(
         backStack = backStack,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
         entryProvider = entryProvider,
     )
 
-    NavDisplay(
-        entries = entries,
-        onBack = { navigator.pop() },
-    )
+    // 主题设置（强调色 / 色彩风格 / 色彩标准 / 纯黑 / 界面缩放）全部挂在这里：
+    // 设置页改一项，整棵树（含弹层）实时换肤。
+    AppTheme(
+        colorMode = colorModeSetting,
+        keyColor = keyColorSetting,
+        paletteStyle = paletteStyleSetting,
+        colorSpec = colorSpecSetting,
+        pureBlackBackground = pureBlackBackgroundSetting,
+        pageScale = pageScaleSetting,
+    ) {
+    // 0.9.5 的 Glass 弹层（GlassPopup / GlassTransformPopup / GlassIconDropdownMenu）
+    // 都要一个铺满整屏的 BoxScope 宿主，挂在这里让弹层盖在所有页面与弹窗之上。
+    GlassMenuHost {
+    CompositionLocalProvider(LocalPageBackdrop provides rootBackdrop) {
+        // 页面（含二级页图层 / 首启引导）整层录进根 backdrop；弹层留在外面，不然玻璃会采到自己。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (rootBackdrop != null) Modifier.layerBackdrop(rootBackdrop) else Modifier),
+        ) {
+            // 首启引导：到达完成页后才组合主界面做预加载（就绪前被不透明的完成页盖住）；
+            // 没有引导时第一帧就是主界面。
+            if (mainContentComposed) {
+                val preload = if (!mainContentLoaded) {
+                    // alpha 为 0 时平台可能跳过绘制：预加载阶段先用 1 画在完成页底下，
+                    // 靠非空布局 + 下一帧放行即可，不依赖 draw 回调。
+                    val placed = remember { CompletableDeferred<Unit>() }
+                    LaunchedEffect(placed) {
+                        placed.await()
+                        withFrameNanos { }
+                        mainContentLoaded = true
+                    }
+                    Modifier.onGloballyPositioned {
+                        if (it.size.width > 0 && it.size.height > 0) placed.complete(Unit)
+                    }
+                } else Modifier
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(preload)
+                        .graphicsLayer {
+                            alpha = if (mainContentLoaded) mainEnterAlpha else 1f
+                            scaleX = mainEnterScale
+                            scaleY = mainEnterScale
+                        },
+                ) {
+                    NavDisplay(
+                        entries = entries,
+                        onBack = { navigator.pop() },
+                    )
+                }
+            }
+
+            // 首启引导盖在最上层，版权声明的同意与登录都在其中完成。
+            if (showOnboarding) {
+                OnboardingFlow(
+                    settings = settings,
+                    loggedIn = cookie != null,
+                    accountName = accounts
+                        .firstOrNull { it.openid == activeOpenId }
+                        ?.nickname
+                        ?.takeIf { it.isNotBlank() },
+                    mainContentLoaded = mainContentLoaded,
+                    onConsentAgreed = { scope.launch { OnboardingConsent.agree(store) } },
+                    onReachedFinishPage = { mainContentComposed = true },
+                    onFinishStart = { onboardingFinishing = true },
+                    onFinish = {
+                        showOnboarding = false
+                        onboardingFinishing = false
+                    },
+                    onOpenScanner = { scannerShown = true },
+                    onOpenYybLogin = {
+                        // 引导里直接进二维码页：返回时回引导登录页而不是扫码页
+                        yybBackToScanner = false
+                        yybQrShown = true
+                        yybLogin.start()
+                    },
+                    onPickHar = pickOnboardingHar,
+                    onOpenManualCookie = {
+                        onboardingCookieError = null
+                        onboardingCookieDialog = true
+                    },
+                )
+            }
+        }
 
     FirstWinChestDialog(
         show = chestDialog,
@@ -1266,6 +1644,8 @@ fun AppContent(
             onDismiss = { scannerShown = false },
             onShowYybQr = {
                 scannerShown = false
+                // 从扫码页左下角进的：返回要回扫码页（引导登录页直接进的则回引导）
+                yybBackToScanner = true
                 yybQrShown = true
                 yybLogin.start()
             },
@@ -1289,7 +1669,7 @@ fun AppContent(
             onBack = {
                 yybLogin.close()
                 yybQrShown = false
-                scannerShown = true
+                if (yybBackToScanner) scannerShown = true
             },
             onRetry = { yybLogin.start() },
         )
@@ -1297,7 +1677,7 @@ fun AppContent(
     BackHandlerCompat(enabled = yybQrShown) {
         yybLogin.close()
         yybQrShown = false
-        scannerShown = true
+        if (yybBackToScanner) scannerShown = true
     }
 
     // 「反重力登录」出码页。排在扫码页之后 = 盖在它上面；进出各给一个淡入淡出，
@@ -1322,7 +1702,8 @@ fun AppContent(
     }
 
     scanPending?.let { pending ->
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = "扫码登录",
             onDismissRequest = { scanPending = null },
@@ -1346,13 +1727,15 @@ fun AppContent(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        text = "取消",
+                    GlassDialogButton(
+                        role = GlassDialogButtonRole.Normal,
                         onClick = { scanPending = null },
-                    )
+                    ) {
+                        Text("取消")
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Button(
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    GlassDialogButton(
+                        role = GlassDialogButtonRole.Primary,
                         onClick = {
                             val raw = pending.raw
                             scanPending = null
@@ -1378,7 +1761,8 @@ fun AppContent(
     }
 
     scanMessage?.let { message ->
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = "扫码结果",
             onDismissRequest = { scanMessage = null },
@@ -1389,7 +1773,7 @@ fun AppContent(
                     style = MiuixTheme.textStyles.body1,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
-                Button(
+                GlassDialogButton(
                     modifier = Modifier
                         .padding(top = 16.dp)
                         .fillMaxWidth(),
@@ -1402,7 +1786,8 @@ fun AppContent(
     }
 
     importMessage?.let { message ->
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = "导入结果",
             onDismissRequest = { importMessage = null },
@@ -1413,7 +1798,7 @@ fun AppContent(
                     style = MiuixTheme.textStyles.body1,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
-                Button(
+                GlassDialogButton(
                     modifier = Modifier
                         .padding(top = 16.dp)
                         .fillMaxWidth(),
@@ -1426,7 +1811,8 @@ fun AppContent(
     }
 
     exportMessage?.let { message ->
-        WindowDialog(
+        GlassDialog(
+            backdrop = LocalPageBackdrop.current,
             show = true,
             title = "导出结果",
             onDismissRequest = { exportMessage = null },
@@ -1437,7 +1823,7 @@ fun AppContent(
                     style = MiuixTheme.textStyles.body1,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
-                Button(
+                GlassDialogButton(
                     modifier = Modifier
                         .padding(top = 16.dp)
                         .fillMaxWidth(),
@@ -1449,12 +1835,79 @@ fun AppContent(
         }
     }
 
+    // 首启引导：手动输入 Cookie 的 Glass 对话框。放在页面录制层之外，所以玻璃采的是根 backdrop
+    //（里面录着引导页与它自己的渐变底），不会采到自己。引导固定浅色，弹窗也套同一套浅色主题。
+    AppTheme(colorMode = ColorMode.LIGHT, pageScale = 1f) {
+        OnboardingCookieDialog(
+            show = onboardingCookieDialog,
+            saving = onboardingCookieSaving,
+            error = onboardingCookieError,
+            onDismiss = {
+                if (!onboardingCookieSaving) {
+                    onboardingCookieDialog = false
+                    onboardingCookieError = null
+                }
+            },
+            onSubmit = { raw ->
+                scope.launch {
+                    onboardingCookieSaving = true
+                    onboardingCookieError = null
+                    val err = saveOnboardingCredential(raw)
+                    onboardingCookieSaving = false
+                    if (err == null) {
+                        onboardingCookieDialog = false
+                    } else {
+                        onboardingCookieError = err
+                    }
+                }
+            },
+        )
+
+        onboardingNotice?.let { message ->
+            GlassDialog(
+                backdrop = LocalPageBackdrop.current,
+                show = true,
+                title = "提示",
+                onDismissRequest = { onboardingNotice = null },
+            ) {
+                Column {
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.body1,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    GlassDialogButton(
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .fillMaxWidth(),
+                        onClick = { onboardingNotice = null },
+                    ) {
+                        Text("好的")
+                    }
+                }
+            }
+        }
+    }
+
     // Miuix 的 dialog / bottomsheet 只是往 `LocalDialogStates` 里注册一个 state，
     // 真正画出来要靠 `MiuixPopupHost` —— 而 Scaffold 内部才会自带这个 host。
     // 上面这几个弹层都在 Scaffold **外面**（它们是 app 级的，不属于某一页），
     // 没有 host 就等于注册进一个没人读的列表：点了完全没反应。
     // 所以要在这里手动补一个，并且放在最后，保证它盖在页面之上。
-    MiuixPopupUtils.MiuixPopupHost()
+    //
+    // ⚠️ 弹窗内容实际是在这个 host 里组合的（不是上面 OnboardingCookieDialog 的调用点），
+    // 所以引导期间的浅色主题必须包在 host 上：外层是深色主题时，引导里的手动输入 Cookie
+    // 弹窗会出现白字落在浅色玻璃上的反色异常。
+    if (showOnboarding) {
+        AppTheme(colorMode = ColorMode.LIGHT, pageScale = 1f) {
+            MiuixPopupUtils.MiuixPopupHost()
+        }
+    } else {
+        MiuixPopupUtils.MiuixPopupHost()
+    }
+    }
+    }
+    }
 }
 
 @Composable
@@ -1470,6 +1923,10 @@ private fun MainScreen(
     onOpenTheme: () -> Unit,
     onOpenBuildPlan: () -> Unit,
     onOpenWiki: () -> Unit,
+    /** 地图分布顶栏右上角的「掉落记录」二级页。 */
+    onOpenDropLog: () -> Unit,
+    /** 概览顶栏的「周报」二级页。 */
+    onOpenWeeklyReport: () -> Unit,
     onProxyModeChange: (Boolean) -> Unit,
     buildPlan: BuildPlan,
     detailVisible: Boolean,
@@ -1510,13 +1967,20 @@ private fun MainScreen(
     userSettings: UserSettings,
     liquidGlassEnabled: Boolean,
     predictiveBackTranslation: Int,
+    predictiveBackEnabled: Boolean,
+    pagerGestureMode: Int,
     onRefresh: () -> Unit,
+    /** 用户划到 / 点到另一个一级页时调一次：收起还挂在这一屏上的 Snackbar。 */
+    onLeavePage: () -> Unit,
     settings: SettingsUiState,
     onAutoRefreshChange: (Int) -> Unit,
     onRetentionMonthsChange: (Int) -> Unit,
     onTopBarAccountChange: (Boolean) -> Unit,
+    /** 「概览页隐藏除小程序外的签到」（设置 → 外观）。 */
+    onHideOverviewExtraSignInChange: (Boolean) -> Unit,
     onScoreUnitToggle: (ScoreUnitTarget) -> Unit,
     onCompositeScoreChange: (Boolean) -> Unit,
+    onHideMechaMatchesChange: (Boolean) -> Unit,
     onClearLocalData: () -> Unit,
     onImportData: () -> Unit,
     onExportData: () -> Unit,
@@ -1524,6 +1988,32 @@ private fun MainScreen(
 ) {
     val pagerState = rememberPagerState(pageCount = { Tabs.COUNT })
     val coroutineScope = rememberCoroutineScope()
+    // 照 KernelSU：底栏选中态交给 MainPagerState 乐观维护 —— 点按那一刻直接指向目标页
+    // （只变一次），翻页走 miuix 的 springAnimateToPage，不再把 pagerState.currentPage /
+    // targetPage 直接喂给 GlassNavigationBar。
+    val mainPagerState = rememberMainPagerState(pagerState, coroutineScope)
+    // 手势滑动落在新页时把选中态同步回来。用 snapshotFlow 订阅而不是在组合里读
+    // pagerState.currentPage：翻页动画经过中间页时不会把整个 MainScreen 重组一遍。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { mainPagerState.syncPage() }
+    }
+    // 照 KernelSU 的 contentReady 门控：首帧之后才打开跨页预组合。冷启动只组当前页；
+    // 之后把两侧页面都留在组合里（5 个 tab → 4），跨多个 tab 跳转时不在动画途中现组新页
+    // —— 动画途中组页掉帧是指示器"偶现卡顿"的另一半来源。
+    var preloadReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        preloadReady = true
+    }
+
+    // 划到 / 点到另一个一级页时收起 Snackbar。
+    // ⚠️ drop(1) 跳过首次组合那一次 —— 否则冷启动刚签到的结果会被立刻清掉。
+    // settledPage 只在停稳后变，动画中间不会反复触发。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .drop(1)
+            .collect { onLeavePage() }
+    }
 
     // 顶栏的筛选菜单要用，跟 HistoryScreen 里那份是同一个 StateFlow，重复 collect 没有副作用
     val historyFilter by historyViewModel.filter.collectAsState()
@@ -1550,13 +2040,13 @@ private fun MainScreen(
 
     val navigationItems = remember {
         listOf(
-            NavigationItem(Tabs.TITLES[Tabs.OVERVIEW], MiuixIcons.Home),
-            NavigationItem(Tabs.TITLES[Tabs.HISTORY], MiuixIcons.ListView),
-            NavigationItem(Tabs.TITLES[Tabs.MAPS], MiuixIcons.MapAlbum),
+            GlassNavigationItem(icon = MiuixIcons.Symbol.HomeScreen.imageVector, label = Tabs.TITLES[Tabs.OVERVIEW]),
+            GlassNavigationItem(icon = MiuixIcons.Symbol.ListView.imageVector, label = Tabs.TITLES[Tabs.HISTORY]),
+            GlassNavigationItem(icon = MiuixIcons.Symbol.MapAlbum.imageVector, label = Tabs.TITLES[Tabs.MAPS]),
             // 每日简报排在「地图分布」之后、设置之前：前三个是"看数据"，
             // 这一页也是，设置是"改配置" —— 别把设置挤到中间去。
-            NavigationItem(Tabs.TITLES[Tabs.BRIEFING], MiuixIcons.Notes),
-            NavigationItem(Tabs.TITLES[Tabs.SETTINGS], MiuixIcons.Settings),
+            GlassNavigationItem(icon = MiuixIcons.Symbol.Notes.imageVector, label = Tabs.TITLES[Tabs.BRIEFING]),
+            GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.imageVector, label = Tabs.TITLES[Tabs.SETTINGS]),
         )
     }
 
@@ -1594,6 +2084,15 @@ private fun MainScreen(
     // 读成 val 就等于让 MainScreen 每帧重组一次 —— 二级页（wiki 那颗 WebView）也会被
     // 一起拖着重组。挪到下面 graphicsLayer 的闭包里读：Compose 只把这一层标成"要重画"。
 
+    // 照 KernelSU：翻页吸附同样用 miuix 的 PagerNavigationSpringSpec，
+    // 和 GlassNavigationBar 指示器的弹簧（0.4s / 0.5s response）节奏对齐。
+    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapAnimationSpec = PagerNavigationSpringSpec,
+    )
+    // 主题设置 → 页面切换手势：1 = 跨轴拦截（miuix 的 pagerGestureOverride，照 KernelSU 接法）
+    val crossAxisPager = pagerGestureMode == 1
+
     // 磨砂的宿主必须包在 Scaffold 外面：它负责开离屏 layer，
     // 顶栏和页面内容都从同一块 layer 上取像素。
     BarBlurHost(
@@ -1618,6 +2117,7 @@ private fun MainScreen(
                 // 那层画在 bottomBar 之后，刚好压住底栏；换成 overlay 就会被底栏反过来压住。
                 Box(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .graphicsLayer {
                             // 见上面那段的说明：动画值在**绘制期**读，不在组合期读。
                             val hidden = if (detailNavState.isBackActive) {
@@ -1634,15 +2134,17 @@ private fun MainScreen(
                         // graphicsLayer 量到的 child 尺寸，写在外层的话层还是只有胶囊那么大，
                         // 留出来的 16dp 落在层外，阴影照样被裁。
                         .padding(top = BottomBarShadowSpace),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    LiquidNavigationBar(
+                    GlassNavigationBar(
                         items = navigationItems,
-                        // 底栏反过来要读 currentPage：指示器得**跟着滑**才有手感。
-                        // 用 settledPage 的话，跨页动画跑完之前指示器一直钉在旧的那一格，
-                        // 看着像点了没反应。currentPage 中途翻到相邻页只是让指示器多走一段，
-                        // 不会再引发切页——底栏组件里那条"回灌即回调"的路已经拿掉了。
-                        selectedIndex = pagerState.currentPage,
-                        onItemClick = { index ->
+                        // 照 KernelSU：读 MainPagerState 的乐观选中页（点按即变、只变一次）。
+                        // ⚠️ 不要直接读 pagerState.currentPage：跨多个 tab 的程序化滚动会依次
+                        // 扫过中间页，currentPage 一路变化，每次都会让 GlassNavigationBar 重定向
+                        // 指示器前后沿两条独立弹簧（重定向时速度清零）→ 指示器一路抽搐。
+                        selectedIndex = mainPagerState.selectedPage,
+                        backdrop = LocalPageBackdrop.current,
+                        onSelect = { index ->
                             // 不能用 settledPage 去重：A → B 的动画中途 currentPage 已到 B、
                             // settledPage 仍是 A，这时点回 A 若被过滤掉，底栏已乐观选中 A，
                             // Pager 却继续停在 B，两边就会一直对不上。连续滚动由 Pager 的
@@ -1654,10 +2156,16 @@ private fun MainScreen(
                                     currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
                                 )
                             ) {
-                                coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                                mainPagerState.animateToPage(index)
                             }
                         },
-                        modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+                        modifier = Modifier
+                            .padding(
+                                start = BottomBarHorizontalMargin,
+                                end = BottomBarHorizontalMargin,
+                                bottom = padding.calculateBottomPadding(),
+                            )
+                            .widthIn(max = BottomBarMaxWidth),
                     )
                 }
             },
@@ -1674,9 +2182,30 @@ private fun MainScreen(
                 ) {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        // 与 HyperIsland 一致：多留一页在视口外，切过去时不用临时现组
-                        beyondViewportPageCount = 1,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (crossAxisPager) {
+                                    Modifier.pagerGestureOverride(
+                                        pagerState = pagerState,
+                                        flingBehavior = pagerFlingBehavior,
+                                        mode = PagerInterceptionMode.CrossAxis,
+                                        enabled = true,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        // 照 KernelSU：首帧后把两侧页面都预组合好（5 个 tab 最远跨 4 格 → 4），
+                        // 跨多个 tab 跳转时不会在动画途中现组新页。
+                        beyondViewportPageCount = if (preloadReady) Tabs.COUNT - 1 else 0,
+                        overscrollEffect = null,
+                        flingBehavior = pagerFlingBehavior,
+                        pageNestedScrollConnection = if (crossAxisPager) {
+                            PagerGestureNestedScrollConnection
+                        } else {
+                            PagerDefaults.pageNestedScrollConnection(pagerState, Orientation.Horizontal)
+                        },
                     ) { page ->
                         val pageTitle = if (page == Tabs.OVERVIEW) {
                             Tabs.APP_NAME
@@ -1692,12 +2221,10 @@ private fun MainScreen(
                         // 退出登录后概览缓存可能还挂着旧 account，照抄就会顶着别人的名字说"未登录"，
                         // 红点也跟着跑到一个看起来登着的头像上。
                         val chipProfile = if (chipVisible && cookie != null) topBarAccount else null
-                        // 账号胶囊的玻璃底和右侧按钮同源，都画在顶栏外面那层不被裁的 overlay 上。
-                        // 锚点在这里建：它和这一页的顶栏槽位是同一份生命周期。
-                        val chipGlassAnchor = remember { TopBarGlassAnchor() }
-                        // 显式标出 @Composable 函数类型：写成 `if (...) { { ... } } else null`
-                        // 让编译器从参数类型反推也行，但那样可读性差，而且以后拆成变量容易漏类型。
-                        val chipGlass: (@Composable () -> Unit)? = if (chipVisible) {
+                        // 账号胶囊直接进 GlassTopAppBar 的 navigationIcon 槽位：0.9.5 的
+                        // TopAppBarLayout 只裁标题、不裁控制槽位，阴影能自然溢出，不再需要
+                        // 旧版「占位 + overlay 锚点」那套绕开 clipToBounds 的写法。
+                        val chipContent: (@Composable () -> Unit)? = if (chipVisible) {
                             {
                                 AccountTopBarChip(
                                     profile = chipProfile,
@@ -1722,16 +2249,7 @@ private fun MainScreen(
                             // 否则它会被顶栏收走 —— 用户要的是"像状态卡一样跟着页面移动"。
                             collapsedTitle = if (chipVisible) "" else pageTitle,
                             largeTitle = if (chipVisible) null else pageTitle,
-                            navigationIcon = {
-                                // 真身已经搬到 overlay 上了，槽位里只留一个同高（42dp）的占位：
-                                // 它既撑住 Miuix 的 navigationIcon 内边距，又把坐标报给锚点。
-                                // 标题在这页是空串，所以占位宽度只影响内边距、不影响排版。
-                                if (chipVisible) {
-                                    TopBarGlassPlaceholder(chipGlassAnchor)
-                                }
-                            },
-                            startGlassAnchor = if (chipVisible) chipGlassAnchor else null,
-                            startGlass = chipGlass,
+                            navigationIcon = { chipContent?.invoke() },
                             actions = {
                                 when (page) {
                                     Tabs.OVERVIEW -> {
@@ -1742,29 +2260,24 @@ private fun MainScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(TOP_BAR_GLASS_GAP)) {
                                             // wiki 入口放在**最左**：它跟数据无关，是个"去别处查资料"的出口，
                                             // 紧挨着刷新会让人以为点了它就会重新拉数据。
-                                            TopBarGlassChip {
-                                                IconButton(onClick = onOpenWiki) {
-                                                    Icon(
-                                                        imageVector = AutoStoriesIcon,
-                                                        contentDescription = "查询 Wiki",
-                                                        tint = MiuixTheme.colorScheme.onSurface,
-                                                    )
-                                                }
-                                            }
-                                            TopBarGlassChip {
-                                                FirstWinChestButton(
-                                                    count = firstWinCount,
-                                                    onClick = onOpenChestDialog,
+                                            GlassIconButton(onClick = onOpenWiki) {
+                                                Icon(
+                                                    imageVector = AutoStoriesIcon,
+                                                    contentDescription = "查询 Wiki",
+                                                    tint = MiuixTheme.colorScheme.onSurface,
                                                 )
                                             }
-                                            TopBarGlassChip {
-                                                IconButton(onClick = onRefresh) {
-                                                    Icon(
-                                                        imageVector = MiuixIcons.Refresh,
-                                                        contentDescription = "刷新数据",
-                                                        tint = MiuixTheme.colorScheme.onSurface,
-                                                    )
-                                                }
+                                            // 周报入口在每日简报页（见下面 Tabs.BRIEFING 那一支），
+                                            // 概览这一排只留「查资料 / 领宝箱 / 刷新」三种动作。
+                                            GlassIconButton(onClick = onOpenChestDialog) {
+                                                FirstWinChestContent(count = firstWinCount)
+                                            }
+                                            GlassIconButton(onClick = onRefresh) {
+                                                Icon(
+                                                    imageVector = MiuixIcons.Symbol.Refresh.imageVector,
+                                                    contentDescription = "刷新数据",
+                                                    tint = MiuixTheme.colorScheme.onSurface,
+                                                )
                                             }
                                         }
                                     }
@@ -1773,42 +2286,53 @@ private fun MainScreen(
                                     // 时空追猎没有赛季表，那组 entry 会是空的、被组件自动跳过；
                                     // 但菜单本身**必须照样摆** —— 否则在那边"仅显示未毕业"
                                     // 一旦开着就再也关不掉了（它不分模式，切 Tab 也还生效）。
-                                    Tabs.MAPS -> TopBarGlassChip {
+                                    //
+                                    // 右边两颗玻璃：掉落记录在**左**、筛选在**右**。
+                                    // 筛选是对当前这张列表的操作，掉落记录是跳去另一个二级页，
+                                    // 主操作（筛选）留在最右侧，和概览页「刷新在最右」一致。
+                                    Tabs.MAPS -> Row(
+                                        horizontalArrangement = Arrangement.spacedBy(TOP_BAR_GLASS_GAP),
+                                    ) {
+                                        GlassIconButton(onClick = onOpenDropLog) {
+                                            Icon(
+                                                imageVector = MaterialGlyphs.History,
+                                                contentDescription = "掉落记录",
+                                                tint = MiuixTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                         MapSeasonFilterMenu(
                                             seasons = mapSeasonOptions,
                                             selected = mapSeasonSelected,
                                             onToggle = mapViewModel::toggleSeason,
                                             hideCompleted = mapHideCompleted,
                                             onToggleHideCompleted = mapViewModel::toggleHideCompleted,
-                                        ) {
-                                            Icon(
-                                                imageVector = MiuixIcons.Tune,
-                                                contentDescription = "筛选地图",
-                                                tint = MiuixTheme.colorScheme.onSurface,
-                                            )
-                                        }
+                                        )
                                     }
 
                                     // 筛选改成级联下拉菜单，五个维度各一个子菜单。
-                                    // 展开状态由组件自己管，不用再在外面存一个 "filterSheet" 布尔值。
-                                    Tabs.HISTORY -> TopBarGlassChip {
-                                        HistoryFilterMenu(
-                                            filter = historyFilter,
-                                            allMatches = historyAllMatches,
-                                            config = gameConfig,
-                                            onFilterChange = { historyViewModel.setFilter(it) },
-                                        ) {
-                                            Icon(
-                                                imageVector = MiuixIcons.Tune,
-                                                contentDescription = "筛选",
-                                                tint = MiuixTheme.colorScheme.onSurface,
-                                            )
-                                        }
-                                    }
+                                    // 展开状态与触发按钮都由组件自己管（GlassIconDropdownMenu）。
+                                    Tabs.HISTORY -> HistoryFilterMenu(
+                                        filter = historyFilter,
+                                        allMatches = historyAllMatches,
+                                        config = gameConfig,
+                                        onFilterChange = { historyViewModel.setFilter(it) },
+                                    )
 
                                     // 每日简报**不要**刷新按钮：刷新是概览页的动作，
                                     // 那边点一次就是整轮 refreshAll，别在每个数据页都摆一颗。
-                                    Tabs.BRIEFING -> Unit
+                                    //
+                                    // 周报挂在这里：它和简报是同一类"按时间看汇总"的入口，
+                                    // 而简报页原来一颗按钮都没有，正好不挤。
+                                    // 用 TopBarGlassChip 而不是常驻按钮 —— 它读
+                                    // LocalTopBarGlassProgress，页面停在顶部时是透明的，
+                                    // 下滑才浮出来，和其它页的顶栏按钮同一套手感。
+                                    Tabs.BRIEFING -> GlassIconButton(onClick = onOpenWeeklyReport) {
+                                        Icon(
+                                            imageVector = MiuixIcons.Symbol.Weeks.imageVector,
+                                            contentDescription = "上周周报",
+                                            tint = MiuixTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                 }
                             },
                         ) { insets ->
@@ -1864,8 +2388,10 @@ private fun MainScreen(
                                     onAutoRefreshChange = onAutoRefreshChange,
                                     onRetentionMonthsChange = onRetentionMonthsChange,
                                     onTopBarAccountChange = onTopBarAccountChange,
+                                    onHideOverviewExtraSignInChange = onHideOverviewExtraSignInChange,
                                     onScoreUnitToggle = onScoreUnitToggle,
                                     onCompositeScoreChange = onCompositeScoreChange,
+                                    onHideMechaMatchesChange = onHideMechaMatchesChange,
                                     onProxyModeChange = onProxyModeChange,
                                     onClearLocalData = onClearLocalData,
                                     onOpenAbout = onOpenAbout,
@@ -1910,7 +2436,7 @@ private fun MainScreen(
             enabled = detailVisible,
             state = detailNavState,
             maxTranslationPercent = predictiveBackTranslation.toLong(),
-            predictive = detailPredictiveBack,
+            predictive = detailPredictiveBack && predictiveBackEnabled,
             confirmBack = onConfirmDetailBack,
             onDismiss = onDismissDetail,
             // 手势提交时底栏跟着页面一起归位（同一组 duration / easing）
@@ -1965,86 +2491,39 @@ private fun RootPage(
     /**
      * 页面顶部那个大标题。**传 null 表示这一页不要大标题**。
      *
-     * 和 [collapsedTitle] 传空串是两件事：空串只是"工具条里不写字"，滑上去时
-     * 大标题照样会被顶栏收掉（淡出并上移）。传 null 才是把它整块去掉 ——
-     * 摆了账号胶囊的页面要的是"应用名像状态卡一样跟着内容滚"，
-     * 那一句得由页面自己画在列表里（[OverviewScreen] 的 `inlineTitle`）。
-     *
-     * 传 null 时顶栏走 [SmallTopAppBar]（只有工具条），不再是大标题被收起来的 TopAppBar。
+     * 传 null 时 [GlassTopAppBar] 走 `expandable = false`：不折叠、始终只显示
+     * compact 标题。摆了账号胶囊的页面要的是"应用名像状态卡一样跟着内容滚"，
+     * 那一句由页面自己画在列表里（[OverviewScreen] 的 `inlineTitle`）。
      */
     largeTitle: String? = title,
     navigationIcon: @Composable () -> Unit = {},
-    /**
-     * 顶栏**左侧**那组玻璃（概览页的账号胶囊）的定位锚点。
-     *
-     * 和右侧 `endGlassAnchor` 同一套机制：Miuix 顶栏自带 `clipToBounds()`，
-     * 玻璃阴影溢出到胶囊外面会被切成直边，所以真身要画在 `BlurredBar` 那层
-     * 不被裁的 overlay 上；顶栏槽位里只留 [TopBarGlassPlaceholder] 上报坐标。
-     *
-     * 传 null = 这一页左侧没有玻璃（历史 / 地图分布这些不摆账号胶囊的页面）。
-     */
-    startGlassAnchor: TopBarGlassAnchor? = null,
-    /** 顶栏左侧那组玻璃本身。和 [startGlassAnchor] 成对出现。 */
-    startGlass: (@Composable () -> Unit)? = null,
-    // RowScope：TopAppBar 的 actions 就是一行，跟着它走才能在里面用 Modifier.weight 之类的
+    // RowScope：GlassTopAppBar 的 actions 就是一行，跟着它走才能在里面用 Modifier.weight 之类的
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val blurEnabled = LocalBarBlurEnabled.current
-    // 顶栏按钮那层玻璃跟着这份滚动行为显隐（见 ScrollDrivenGlass.kt）。
-    // 放在这里不会有性能负担：它内部是一条 snapshotFlow，只有阴影/玻璃自己在动。
+    // 账号胶囊（TopBarGlassCapsuleSurface）还读这份旧的滚动进度；右侧按钮改由
+    // GlassTopAppBar 自己的浮动状态驱动，两者都看 MiuixScrollBehavior 的滚动偏移。
     val glassProgress = rememberTopBarGlassProgress(scrollBehavior)
-    // 顶栏那几颗玻璃画在**顶栏外面**那层不被裁的 overlay 上（Miuix 顶栏自带
-    // clipToBounds，会把溢出到 42dp 之外的阴影切成一条直边），槽位里只留一个
-    // 同尺寸的占位撑住标题，位置由它上报给锚点。
-    val endGlassAnchor = remember { TopBarGlassAnchor() }
     BarBlurHost(enabled = blurEnabled) {
-        // 必须罩住 Scaffold：Actions 是在它的 topBar 槽位里组合的，Provide 只包到
-        // topBar 内部那一层就漏了。受影响的就是顶栏这几个按钮 ——
-        // 页面内容里的按钮各自有卡片当背景，不需要跟着滚。
+        val pageBackdrop = LocalPageBackdrop.current
+        // 必须罩住整个 Scaffold：账号胶囊在 topBar 槽位里组合，读的是这个进度。
         CompositionLocalProvider(LocalTopBarGlassProgress provides glassProgress) {
             Scaffold(
                 topBar = {
-                    BlurredBar(
-                        topGradient = true,
-                        startGlassAnchor = startGlassAnchor,
-                        startGlass = startGlass,
-                        endGlassAnchor = endGlassAnchor,
-                        endGlass = actions,
-                    ) {
-                        if (largeTitle == null) {
-                            // ⚠️ 不要大标题的页面必须用 SmallTopAppBar，不能拿
-                            // TopAppBar(largeTitle = "") 顶替：大标题在 Miuix 里是
-                            // 「padding(top = CollapsedHeight) + Text」的一个 Box，
-                            // **传空串也照样量出一行的高度**（顶栏高度按它算），
-                            // 于是工具条下面白白空出一行 —— 用户看到的就是
-                            // "应用名和顶栏之间多了一块"。SmallTopAppBar 只有工具条那一条，
-                            // 顶栏高度 = 状态栏 + CollapsedHeight，正好是应用名该贴的位置。
-                            // 副作用也是想要的：它会把 scrollBehavior 钉住，顶栏不再折叠，
-                            // 那一句标题由页面自己画在列表里跟着内容滚。
-                            SmallTopAppBar(
-                                title = collapsedTitle,
-                                color = Color.Transparent,
-                                scrollBehavior = scrollBehavior,
-                                navigationIcon = navigationIcon,
-                                actions = { TopBarGlassPlaceholder(endGlassAnchor) },
-                            )
-                        } else {
-                            // TopAppBar（不是 SmallTopAppBar）才有大标题：页面在顶部时标题单独占一行、
-                            // 不和右侧按钮挤在一起，下滑后才收进工具条。
-                            TopAppBar(
-                                title = collapsedTitle,
-                                largeTitle = largeTitle,
-                                color = Color.Transparent,
-                                scrollBehavior = scrollBehavior,
-                                // 左侧账号胶囊（只有概览页会往这里摆东西）。它整块可点，
-                                // 点了就弹「账号详细信息」 —— 和点概览里的状态卡走同一条路
-                                navigationIcon = navigationIcon,
-                                actions = { TopBarGlassPlaceholder(endGlassAnchor) },
-                            )
-                        }
-                    }
+                    GlassTopAppBar(
+                        title = collapsedTitle,
+                        largeTitle = largeTitle ?: collapsedTitle,
+                        // largeTitle == null：不要大标题，关掉折叠（相当于旧版 SmallTopAppBar）
+                        expandable = largeTitle != null,
+                        backdrop = pageBackdrop,
+                        // 有 backdrop 才开渐进模糊带；没有时组件自己退化成 bandBrush 渐变
+                        progressiveBlur = pageBackdrop != null,
+                        scrollBehavior = scrollBehavior,
+                        navigationIcon = navigationIcon,
+                        actions = actions,
+                    )
                 },
             ) { padding ->
                 BarBackdropContent(modifier = Modifier.fillMaxSize()) {
@@ -2078,45 +2557,6 @@ private const val WIKI_EXIT_PROMPT_WINDOW_SEC = 5L
 private const val WIKI_EXIT_PROMPT = "已经在 Wiki 首页了，再按一次返回退出"
 
 /**
- * 每日首胜宝箱按钮。图标右上角挂一个小红点，红点里是**还能领几个**。
- *
- * 数量用官方的 `center.user.day` → `firstWinLeftCount`，上限 7（官方前端写死 `/ 7`）。
- * 几个边界要说清楚：
- * - `count == null`：没拉到（未登录 / 接口失败）。按钮还在，但不画红点——
- *   画一个"0"会被读成"今天领完了"，那是另一件事
- * - `count == 0`：能拉到但领完了，同样不画红点，点开弹窗里说明
- */
-@Composable
-private fun FirstWinChestButton(
-    count: Int?,
-    onClick: () -> Unit,
-) {
-    BadgedBox(
-        badge = {
-            if (count != null && count > 0) {
-                Badge(containerColor = MiuixTheme.colorScheme.error) {
-                    Text(
-                        text = count.toString(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        },
-    ) {
-        IconButton(onClick = onClick) {
-            Icon(
-                // 公文包（Material `business_center`）：这颗按钮是"每日首胜宝箱"，
-                // 论形状说的是奖励/福利，不是"下载量"——之前那颗 TopDownloads 容易被读成下载。
-                imageVector = MaterialGlyphs.BusinessCenter,
-                contentDescription = "每日首胜宝箱",
-                tint = MiuixTheme.colorScheme.onSurface,
-            )
-        }
-    }
-}
-
-/**
  * 每日首胜宝箱的补充倒计时（到北京时间下一个 05:00）。
  *
  * 官方 PC 端是按**设备本地时间** `setHours(5,0,0,0)` 算的，这里按北京时间算同一个点 ——
@@ -2136,7 +2576,8 @@ private fun FirstWinChestDialog(
     count: Int?,
     onDismiss: () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "每日首胜宝箱",
         onDismissRequest = onDismiss,
@@ -2180,7 +2621,7 @@ private fun FirstWinChestDialog(
                     )
                 }
             }
-            Button(
+            GlassDialogButton(
                 modifier = Modifier
                     .padding(top = 16.dp)
                     .fillMaxWidth(),
@@ -2192,22 +2633,36 @@ private fun FirstWinChestDialog(
     }
 }
 
+/**
+ * 每日首胜宝箱按钮的内容（放进 [GlassIconButton]）。
+ *
+ * 数量用官方的 `center.user.day` → `firstWinLeftCount`，上限 7（官方前端写死 `/ 7`）。
+ * 几个边界要说清楚：
+ * - `count == null`：没拉到（未登录 / 接口失败）。按钮还在，但不画红点——
+ *   画一个"0"会被读成"今天领完了"，那是另一件事
+ * - `count == 0`：能拉到但领完了，同样不画红点，点开弹窗里说明
+ */
 @Composable
-private fun LiquidNavigationBar(
-    items: List<NavigationItem>,
-    selectedIndex: Int,
-    onItemClick: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // backdrop 由 BarBlurHost 统一提供，底栏和顶栏采样同一块离屏 layer。
-    // API < 33 时它是 null，组件自动退化为不透明胶囊。
-    val backdrop = LocalBarBlurBackdrop.current
-    IosLiquidGlassNavigationBar(
-        items = items,
-        selectedIndex = selectedIndex,
-        onItemClick = onItemClick,
-        backdrop = backdrop,
-        isBlurActive = backdrop != null && isRuntimeShaderSupported(),
-        modifier = modifier.padding(bottom = 12.dp),
-    )
+private fun FirstWinChestContent(count: Int?) {
+    BadgedBox(
+        badge = {
+            if (count != null && count > 0) {
+                Badge(containerColor = MiuixTheme.colorScheme.error) {
+                    Text(
+                        text = count.toString(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        },
+    ) {
+        Icon(
+            // 公文包（Material `business_center`）：这颗按钮是"每日首胜宝箱"，
+            // 论形状说的是奖励/福利，不是"下载量"——之前那颗 TopDownloads 容易被读成下载。
+            imageVector = MaterialGlyphs.BusinessCenter,
+            contentDescription = "每日首胜宝箱",
+            tint = MiuixTheme.colorScheme.onSurface,
+        )
+    }
 }

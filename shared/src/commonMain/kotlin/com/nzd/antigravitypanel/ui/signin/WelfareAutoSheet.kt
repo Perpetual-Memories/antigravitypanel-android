@@ -12,9 +12,11 @@ import androidx.compose.ui.unit.dp
 import com.nzd.antigravitypanel.ui.settings.SettingsItemMargin
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import com.nzd.antigravitypanel.ui.component.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassCard
 
 /**
  * 二级页里「小程序活动中心签到」那张卡点开后的配置弹层。
@@ -35,11 +37,12 @@ fun WelfareAutoSheet(
     onAutoClaimTaskChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayBottomSheet(
+    GlassBottomSheet(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = "小程序活动中心签到",
         onDismissRequest = onDismiss,
-    ) {
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -47,9 +50,9 @@ fun WelfareAutoSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+                cornerRadius = 16.dp,
             ) {
                 Column {
                     SwitchPreference(

@@ -253,6 +253,76 @@ class SupercoreTest {
     }
 
     @Test
+    fun 签到打满后不再显示今天已签到() {
+        // 9 天全部领完之后服务端不再下发签到 flow，「今天已签到」永远推不出来，
+        // 这时候副标题不能再拼那个前缀（否则会出现"签到 9/9 却说没签到"的假待办）
+        val status = SupercoreStatus(
+            points = 3,
+            signClaimed = 9,
+            signTotal = 9,
+            tasksClaimed = 2,
+            tasksTotal = 2,
+            drawsRemain = 12,
+            drawsTotal = 27,
+        )
+        assertTrue(status.signDone)
+        assertFalse(status.periodComplete, "抽奖还剩 12 次，这一期没完")
+        assertEquals(
+            "积分 3 · 签到 9/9 · 抽奖 15/27",
+            supercoreSummaryText(status, available = true, bound = true),
+        )
+    }
+
+    @Test
+    fun 当期办完后一直显示已完成() {
+        val status = SupercoreStatus(
+            points = 0,
+            signClaimed = 9,
+            signTotal = 9,
+            tasksClaimed = 2,
+            tasksTotal = 2,
+            drawsRemain = 0,
+            drawsTotal = 27,
+        )
+        assertTrue(status.periodComplete)
+        assertEquals(
+            "当期活动已完成",
+            supercoreSummaryText(status, available = true, bound = true),
+        )
+        // 这一轮没拉成功也不该把"已完成"换成报错
+        assertEquals(
+            "当期活动已完成",
+            supercoreSummaryText(status, available = true, bound = true, error = "网络挂了"),
+        )
+        // 落盘再读回来：签到 / 抽奖数字是期内累计值，跨天不清零，结论照旧成立
+        val raw = SupercoreCacheCodec.encode(status.toCache(1_800_000_000))
+        val back = SupercoreCacheCodec.decode(raw)?.toStatus(1_800_100_000)
+        checkNotNull(back)
+        assertTrue(back.periodComplete)
+    }
+
+    @Test
+    fun 今天跑完的结论只在当天有效() {
+        val status = SupercoreStatus(
+            signClaimed = 9,
+            signTotal = 9,
+            drawsRemain = 20,
+            drawsTotal = 27,
+            settledToday = true,
+        )
+        val raw = SupercoreCacheCodec.encode(status.toCache(1_800_000_000))
+        val sameDay = SupercoreCacheCodec.decode(raw)?.toStatus(1_800_000_000)
+        checkNotNull(sameDay)
+        assertTrue(sameDay.settledToday, "同一天里重新打开 app 不能又变回待办")
+        val nextDay = SupercoreCacheCodec.decode(raw)?.toStatus(1_800_100_000)
+        checkNotNull(nextDay)
+        assertFalse(nextDay.settledToday, "跨天要重新领一轮")
+        // 期内累计值不能跟着被清掉：签到天数、抽奖次数都还成立
+        assertEquals(9, nextDay.signClaimed)
+        assertEquals(20, nextDay.drawsRemain)
+    }
+
+    @Test
     fun 概览那行先说没配置再说没开始() {
         assertEquals(
             "需要活动网址和凭证",

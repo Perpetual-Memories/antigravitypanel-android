@@ -21,7 +21,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Link
+import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -178,7 +178,7 @@ fun ActionRow(
     title: String,
     modifier: Modifier = Modifier,
     summary: String? = null,
-    endIcon: androidx.compose.ui.graphics.vector.ImageVector? = MiuixIcons.Link,
+    endIcon: androidx.compose.ui.graphics.vector.ImageVector? = MiuixIcons.Symbol.Link.imageVector,
     endIconSize: androidx.compose.ui.unit.Dp = 26.dp,
     onClick: () -> Unit,
 ) {
