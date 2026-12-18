@@ -195,6 +195,7 @@ fun QqGiftSection(
 
     CredentialSheet(
         show = sheet,
+        title = "QQ游戏中心周签到礼包",
         hint = "在 QQ 里进游戏中心的礼包页抓一次请求，把 Cookie 请求头整条粘进来。" +
             "里面要有 uin 和 p_skey。凭证只保存在本机（加密），不会上传到任何服务器；" +
             "重新登录 QQ 后会失效，那时得重新抓一次。",

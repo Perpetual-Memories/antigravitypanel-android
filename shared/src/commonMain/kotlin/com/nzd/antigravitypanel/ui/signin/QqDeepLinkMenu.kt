@@ -46,6 +46,8 @@ internal fun QqDeepLinkMenu(
         icon = MiuixIcons.Symbol.More.imageVector,
         contentDescription = "更多",
         tint = MiuixTheme.colorScheme.onSurface,
+        // 这颗「更多」只在弹层标题栏里、下面没有可下滑的页面：不铺玻璃圆底
+        showBackground = false,
     ) { dismiss ->
         GlassPopupItem(
             text = "打开 Reqable",

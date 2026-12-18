@@ -1,10 +1,13 @@
 package com.nzd.antigravitypanel.ui.component
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -16,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -144,6 +148,11 @@ fun GlassMenuButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onSurface,
+    /**
+     * false = 只画图标本身、不铺玻璃圆底。
+     * 用在弹层标题栏这种没有可下滑页面当 backdrop 的地方（QQ 周签到弹层的「更多」）。
+     */
+    showBackground: Boolean = true,
     content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
 ) {
     val anchor = rememberGlassPopupAnchor()
@@ -159,20 +168,46 @@ fun GlassMenuButton(
             anchorContent = { Icon(icon, null, tint = tint) },
         ) { content(dismiss) }
     }
-    GlassIconButton(
-        onClick = { if (menu.isOpen) menu.dismiss() else menu.open() },
-        modifier = modifier.glassPopupAnchor(
-            anchor = anchor,
-            cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
-            floating = true,
-        ),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.glassPopupAnchorContent(anchor),
-            tint = tint,
-        )
+    if (showBackground) {
+        GlassIconButton(
+            onClick = { if (menu.isOpen) menu.dismiss() else menu.open() },
+            modifier = modifier.glassPopupAnchor(
+                anchor = anchor,
+                cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+                floating = true,
+            ),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.glassPopupAnchorContent(anchor),
+                tint = tint,
+            )
+        }
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        Box(
+            modifier = modifier
+                .size(GlassTopAppBarDefaults.ButtonSize)
+                .glassPopupAnchor(
+                    anchor = anchor,
+                    cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+                    floating = true,
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = { if (menu.isOpen) menu.dismiss() else menu.open() },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.glassPopupAnchorContent(anchor),
+                tint = tint,
+            )
+        }
     }
 }
 

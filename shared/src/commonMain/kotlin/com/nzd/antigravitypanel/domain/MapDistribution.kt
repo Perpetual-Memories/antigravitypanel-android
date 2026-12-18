@@ -263,8 +263,8 @@ data class MapSeason(
  * 拿名字当 key 迟早在某个模式上对不上。id 是稳定的。
  */
 private val HUNT_SEASON_ORDER: List<MapSeason> = listOf(
-    // S4·朔望计划（2026-09-22）：朔望计划 + 禁魔岛
-    MapSeason("S4", "S4 赛季", listOf(20, 22)),
+    // S4·朔望计划（2026-09-22）：朔望计划 + 禁魔岛；季中新增联动图 24 大都会×灵笼
+    MapSeason("S4", "S4 赛季", listOf(20, 22, 24)),
     MapSeason("S3", "S3 赛季", listOf(18, 15)),
     MapSeason("S2", "S2 赛季", listOf(19, 13)),
     MapSeason("S1", "S1 赛季", listOf(16, 17)),

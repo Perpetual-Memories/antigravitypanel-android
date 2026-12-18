@@ -92,6 +92,8 @@ internal val ACTION_BUTTON_HEIGHT = 52.dp
 @Composable
 fun CredentialSheet(
     show: Boolean,
+    /** 弹层标题（QQ 周签到 / 悦享卡各用自己那块的名字，不再统一叫「Cookie 设定」）。 */
+    title: String,
     hint: String,
     inputLabel: String,
     savedRaw: String,
@@ -131,7 +133,7 @@ fun CredentialSheet(
     GlassBottomSheet(
         backdrop = LocalPageBackdrop.current,
         show = show,
-        title = "Cookie 设定",
+        title = title,
         endAction = endAction,
         onDismissRequest = onDismiss,
     ) { _ ->
@@ -189,11 +191,7 @@ fun CredentialSheet(
             }
 
             if (error != null) {
-                Text(
-                    text = error,
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.error,
-                )
+                ErrorNotice(text = error)
             }
 
             RiskNotice()
@@ -347,6 +345,46 @@ fun RiskNotice() {
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
             fontSize = 13.sp,
             color = if (dark) Color(0xFFFFD978) else Color(0xFF704D00),
+        )
+    }
+}
+
+/**
+ * 错误提示卡（红字 + 浅红底），照 KernelSU-Style-UI-Kit 的 `WarningCard` 默认（Error）档：
+ * - 非动态色：浅色底 `0xFFF8E2E2` / 深色底 `0xFF310808`，字色都是 `0xFFF72727`；
+ * - 开启动态取色时走 Miuix 的 `errorContainer` / `onErrorContainer` 配色规范。
+ *
+ * 弹层里的失败原因（凭证没认出来、HAR 里没有请求……）以前是一行裸红字，摊在玻璃上
+ * 又轻又容易和旁边的说明混在一起；收进一张圆角底卡里才读得出「这是错误」。
+ */
+@Composable
+fun ErrorNotice(text: String, modifier: Modifier = Modifier) {
+    val dark = isInDarkTheme()
+    val containerColor = if (MiuixTheme.isDynamicColor) {
+        MiuixTheme.colorScheme.errorContainer
+    } else if (dark) {
+        Color(0xFF310808)
+    } else {
+        Color(0xFFF8E2E2)
+    }
+    val contentColor = if (MiuixTheme.isDynamicColor) {
+        MiuixTheme.colorScheme.onErrorContainer
+    } else {
+        Color(0xFFF72727)
+    }
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
+        colors = GlassCardDefaults.colors(
+            color = containerColor,
+            contentColor = contentColor,
+        ),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            fontSize = 14.sp,
+            color = contentColor,
         )
     }
 }

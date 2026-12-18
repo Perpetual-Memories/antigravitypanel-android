@@ -123,6 +123,34 @@ class SupercoreTest {
         )
     }
 
+    @Test
+    fun 新一期按组件名认出签到抽奖和累计签到领奖() {
+        // 31899 那期：删了组队和积分抽奖，变成「立即签到 + 签到抽奖 + 累计签到N天领奖」。
+        // 同一个模板还把「超核专属头像领奖」做成了和 9 颗领奖按钮同样的 217×54 ——
+        // 只靠几何位置会把它混进签到组，所以名字能认出来时必须优先按名字分。
+        val config = extractSupercoreConfig("JSON.parse('$CONFIG_31899')")
+        check(config != null)
+        val plan = supercorePlanFromConfig(URL_31899, config, 1_800_000_000)
+        check(plan != null)
+
+        assertEquals(31899, plan.activityId)
+        assertEquals("逆战：未来灵笼联动福利站", plan.title)
+        assertEquals(544293, plan.holdsFlow)
+        assertEquals(544294, plan.balanceFlow)
+        assertEquals(544291, plan.signActionFlow)
+        assertEquals(listOf(544292, 544302), plan.drawFlows)
+        assertEquals(listOf(544301), plan.bonusFlows)
+        assertEquals((544303..544311).toList(), plan.signFlows)
+        assertTrue(plan.taskFlows.isEmpty())
+        // 这期没有积分、没有积分抽奖大按钮、也没有组队组件
+        assertNull(plan.pointsFlow)
+        assertNull(plan.lotteryFlow)
+        assertNull(plan.teamInfoFlow)
+        assertNull(plan.confirmTeamFlow)
+        assertTrue(plan.ready, "没有积分抽奖大按钮也要能认出来")
+        assertEquals(SUPERCORE_PLAN_VERSION, plan.planVersion)
+    }
+
     // ---------------- 接口响应 ----------------
 
     @Test
@@ -323,6 +351,28 @@ class SupercoreTest {
     }
 
     @Test
+    fun 新版状态摘要显示累计签到天数和领奖进度() {
+        val status = SupercoreStatus(
+            signDays = 1,
+            signClaimed = 0,
+            signTotal = 9,
+            drawsRemain = 2,
+            drawsTotal = 2,
+            signedToday = true,
+        )
+        assertEquals(
+            "今天已签到 · 累计签到 1 天 · 领奖 0/9 · 抽奖 0/2",
+            supercoreSummaryText(status, available = true, bound = true),
+        )
+        // 累计签到天数要跟着状态缓存落盘、跨天保留
+        val raw = SupercoreCacheCodec.encode(status.toCache(1_800_000_000))
+        val nextDay = SupercoreCacheCodec.decode(raw)?.toStatus(1_800_100_000)
+        checkNotNull(nextDay)
+        assertEquals(1, nextDay.signDays)
+        assertFalse(nextDay.signedToday)
+    }
+
+    @Test
     fun 概览那行先说没配置再说没开始() {
         assertEquals(
             "需要活动网址和凭证",
@@ -357,6 +407,31 @@ class SupercoreTest {
 private const val URL =
     "https://act.supercore.qq.com/supercore/act/ac6ceaba320e34a8284fe46ecfd7b46b5/index.html" +
         "?team_inv_code=kMH1PYJD&share_type=default_share"
+
+private const val URL_31899 =
+    "https://act.supercore.qq.com/supercore/act/aa1a4038704e34ea39f2ef87ec63e0584/index.html?via=svip_25"
+
+/** 31899 这期（2026-12-18）配置里按钮的名字、flowID 与位置（其余字段对分类没用）。 */
+private const val CONFIG_31899 = """
+{"activity_id":31899,"ast":"supercore","gid":"1471","game_code":"nzm","activity_name":"逆战：未来S4.3枪皮返场活动",
+"config":{"configs":{"rAYf0KSc8aaa8RVfWFrxV":{"canvasConfig":{"quaFlowId":544293,"pageMeta":{"title":"逆战：未来灵笼联动福利站"}},
+"componentConfig":[
+{"component":"c-button-reward","name":"立即签到","configurationData":{"flowID":544291},"styles":{"base":{"left":"42px","top":"2042px","width":"320px","height":"76px"}}},
+{"component":"c-button-reward","name":"立即抽奖-常规满2天","configurationData":{"flowID":544292},"styles":{"base":{"left":"388px","top":"2042px","width":"321px","height":"76px"}}},
+{"component":"c-text-dynamic","name":"累计签到天数显示","configurationData":{"flowID":544294,"prependText":"累计已签到 ","targetText":"{{balance}}"},"styles":{"base":{"left":"42px","top":"2148px","width":"220px","height":"34px"}}},
+{"component":"c-button-reward","name":"回流用户额外抽奖","configurationData":{"flowID":544302},"styles":{"base":{"left":"286px","top":"2142px","width":"220px","height":"44px"}}},
+{"component":"c-button-reward","name":"累计签到1天领奖","configurationData":{"flowID":544303},"styles":{"base":{"left":"40px","top":"2714px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到2天领奖","configurationData":{"flowID":544304},"styles":{"base":{"left":"269px","top":"2714px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到3天领奖","configurationData":{"flowID":544305},"styles":{"base":{"left":"496px","top":"2714px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到4天领奖","configurationData":{"flowID":544306},"styles":{"base":{"left":"40px","top":"3032px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到5天领奖","configurationData":{"flowID":544307},"styles":{"base":{"left":"269px","top":"3032px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到6天领奖","configurationData":{"flowID":544308},"styles":{"base":{"left":"496px","top":"3032px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到7天领奖","configurationData":{"flowID":544309},"styles":{"base":{"left":"40px","top":"3356px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到8天领奖","configurationData":{"flowID":544310},"styles":{"base":{"left":"269px","top":"3356px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"累计签到9天领奖","configurationData":{"flowID":544311},"styles":{"base":{"left":"496px","top":"3356px","width":"217px","height":"54px"}}},
+{"component":"c-button-reward","name":"超核专属头像领奖","configurationData":{"flowID":544301},"styles":{"base":{"left":"266px","top":"1396px","width":"217px","height":"54px"}}}
+]}}}}
+"""
 
 /** 这期配置里所有 `c-button-reward` 的位置与 flowID（其余字段对分类没用）。 */
 private const val CONFIG_31115 = """

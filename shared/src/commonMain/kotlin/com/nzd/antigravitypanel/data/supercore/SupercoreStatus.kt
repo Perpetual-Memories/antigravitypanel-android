@@ -21,6 +21,8 @@ import kotlinx.serialization.json.Json
 data class SupercoreStatus(
     val points: Int? = null,
     val pointsTotal: Int? = null,
+    /** 「累计已签到 N 天」（新版活动的 `balance` flow；老一期没有这个 flow，保持 null）。 */
+    val signDays: Int? = null,
     val signClaimed: Int = 0,
     val signTotal: Int = 0,
     val tasksClaimed: Int = 0,
@@ -82,6 +84,8 @@ data class SupercoreStatus(
 data class SupercoreCache(
     val points: Int? = null,
     val pointsTotal: Int? = null,
+    /** 累计已签到天数；期内累计值，跨天保留。 */
+    val signDays: Int? = null,
     val signClaimed: Int = 0,
     val signTotal: Int = 0,
     val tasksClaimed: Int = 0,
@@ -114,6 +118,7 @@ object SupercoreCacheCodec {
 fun SupercoreStatus.toCache(nowSec: Long): SupercoreCache = SupercoreCache(
     points = points,
     pointsTotal = pointsTotal,
+    signDays = signDays,
     signClaimed = signClaimed,
     signTotal = signTotal,
     tasksClaimed = tasksClaimed,
@@ -140,6 +145,7 @@ fun SupercoreCache.toStatus(nowSec: Long = currentEpochSeconds()): SupercoreStat
     return SupercoreStatus(
         points = points,
         pointsTotal = pointsTotal,
+        signDays = signDays,
         signClaimed = signClaimed,
         signTotal = signTotal,
         tasksClaimed = tasksClaimed,

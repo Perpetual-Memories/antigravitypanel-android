@@ -95,8 +95,10 @@ android {
         //        49（设置 → 其他：下载条目改成「下载反重力数据面板」，跳转到金山文档汇总页
         //            https://www.kdocs.cn/l/ck97gMP58466 ，副标题「收录 PC 端和 Android 端下载链接」，
         //            去掉蓝奏云提取码复制）。
-        versionCode = 49
-        versionName = "0.2.5"
+        // 0.2.5.1（2026-12-18）：50（大都会×灵笼地图 / 掉落；超核 31899 新一期；顶栏渐进模糊
+        //            对齐 Miuix 0.9.5 / Luna 1.5.2；弹层标题、错误提示样式与细节文案）。
+        versionCode = 50
+        versionName = "0.2.5.1"
     }
     // 发布签名：凭据放 keystore.properties（和 *.jks 一样在 .gitignore 里）。
     // **文件不存在就退化成不签名**，而不是让构建直接失败——别人 clone 下来跑

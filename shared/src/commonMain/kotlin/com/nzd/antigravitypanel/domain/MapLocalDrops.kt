@@ -4,17 +4,21 @@ import com.nzd.antigravitypanel.data.remote.dto.CollectionItemDto
 import com.nzd.antigravitypanel.data.remote.dto.MapItemDto
 
 /**
- * 官方 `center.map.item.list` **不下发**的那几件隐藏掉落物，客户端自己补。
+ * 官方 `center.map.item.list` **不下发**的隐藏掉落物，客户端自己补。
  *
  * 照官方 PC 端「反重力数据面板」2.0.0 的做法（`mapCollection` 组装函数里那三段
  * `if (String(t) === '19' && !s.find(...))`）：三张图各补一件，名字与顺序都跟它一致，
  * 图标和「已解锁」不写死，从 `collection.pendant.list`（挂件图鉴）里按名字捞 ——
  * 那件东西在服务端其实是「装扮 / 挂件」，所以只有挂件图鉴带 `owned`。
  *
+ * 另外 S4 季中的 24「大都会×灵笼」连官方 `center.map.item.list` 的 key 都还没有，
+ * 但它的掉落物「原初异变」就在 `collection.pendant.list`（藏馆·装扮）里，
+ * 所以同一条路按名字补一格（见 `createIfMissing`）。
+ *
  * 为什么不放进 `MapItemDto` 的兜底表：这条数据是**账号相关**的（owned 跟着号走），
  * 静态表只能给名字，给不了进度；而进度正是这一页要显示的东西。
  *
- * @param mapId 地图 id（配置里的 `mapInfo.id`）：17 精绝古城 / 19 樱之渊 / 13 樱之城。
+ * @param mapId 地图 id（配置里的 `mapInfo.id`）：17 精绝古城 / 19 樱之渊 / 13 樱之城 / 24 大都会×灵笼。
  * @param tokens 认这件东西的关键词。服务端和挂件图鉴两边的名字可能用 `·` 或 `•`，
  *   所以匹配前统一把间隔号换成 `-`，再逐个 `contains`。
  */
@@ -24,9 +28,17 @@ internal data class LocalDropSpec(
     val name: String,
     val tokens: List<String>,
     val quality: Int = 4,
+    /**
+     * 官方 `center.map.item.list` 里连这张图的 key 都还没有时也造这一格。
+     *
+     * 24「大都会×灵笼」是季中新图：`center.map.item.list` 目前只下发到 22，
+     * 但它的掉落物「原初异变」在 `collection.pendant.list`（藏馆·装扮）里已经有了。
+     * 老的三张图不开这个口子（官方没这张图的收集品数据就别硬造）。
+     */
+    val createIfMissing: Boolean = false,
 )
 
-/** 三件隐藏掉落物。顺序就是卡片上从左到右的顺序（PC 端也是插在最前面）。 */
+/** 隐藏 / 图鉴掉落物。顺序就是卡片上从左到右的顺序。 */
 internal val LOCAL_DROP_SPECS: List<LocalDropSpec> = listOf(
     // 樱之渊
     LocalDropSpec("local_aijingling_jy", 19, "AI精灵-晶耀", listOf("AI精灵", "晶耀")),
@@ -34,6 +46,14 @@ internal val LOCAL_DROP_SPECS: List<LocalDropSpec> = listOf(
     LocalDropSpec("local_baiyibeibao", 17, "白蚁背包-幻巢", listOf("白蚁背包", "幻巢")),
     // 樱之城
     LocalDropSpec("local_aijingling", 13, "AI精灵-鎏光", listOf("AI精灵", "鎏光")),
+    // S4 季中 大都会×灵笼：藏馆「装扮」里的原初异变（官方 map.item.list 还没收录 24）
+    LocalDropSpec(
+        "local_yuanchu_yibian",
+        24,
+        "原初异变",
+        listOf("原初异变"),
+        createIfMissing = true,
+    ),
 )
 
 /** 名字里那两种间隔号统一成 `-` 再比：官方两边一个用 `·` 一个用 `•` 的情况都见过。 */
@@ -80,13 +100,21 @@ fun mergeLocalDrops(
 ): Map<Int, List<MapItemDto>> {
     var result = drops
     for (spec in LOCAL_DROP_SPECS) {
+        val current = drops[spec.mapId]
         // 官方这份里没有这张图 = 这张图压根没有收集品数据，别硬造一格出来
-        val current = drops[spec.mapId] ?: continue
-        if (current.any { it.matches(spec.tokens) }) continue
+        // （只有明确声明 createIfMissing 的新图才允许建列表）
+        if (current == null && !spec.createIfMissing) continue
+        if (current != null && current.any { it.matches(spec.tokens) }) continue
 
         val pendant = pendants.firstOrNull { it.matches(spec.tokens) }
         val cached = previous[spec.mapId]?.firstOrNull { it.itemID == spec.itemID }
-        if (pendant == null && cached == null && !pendantsLoaded) continue
+        if (spec.createIfMissing) {
+            // 新图的这格完全以挂件图鉴为准：图鉴这次没拉到又没上次缓存时别造一个假锁格，
+            // 等下一次刷新拿到列表再建（有缓存的话沿用上次的图标 / 解锁状态）。
+            if (cached == null && (!pendantsLoaded || pendant == null)) continue
+        } else if (pendant == null && cached == null && !pendantsLoaded) {
+            continue
+        }
 
         val item = MapItemDto(
             mapID = spec.mapId.toString(),
@@ -96,7 +124,7 @@ fun mergeLocalDrops(
             icon = pendant?.dropIcon() ?: cached?.icon.orEmpty(),
             owned = pendant?.owned ?: cached?.owned ?: false,
         )
-        result = result + (spec.mapId to (listOf(item) + current))
+        result = result + (spec.mapId to (listOf(item) + current.orEmpty()))
     }
     return result
 }

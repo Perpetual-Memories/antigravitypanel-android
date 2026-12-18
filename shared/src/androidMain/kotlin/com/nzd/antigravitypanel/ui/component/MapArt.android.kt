@@ -33,6 +33,8 @@ actual fun mapArtPainter(mapId: Int): Painter? {
         20 -> R.drawable.map_20
         21 -> R.drawable.map_21
         22 -> R.drawable.map_22
+        // S4 季中新增：大都会×灵笼（灵笼联动）
+        24 -> R.drawable.map_24
         30 -> R.drawable.map_30
         112 -> R.drawable.map_112
         114 -> R.drawable.map_114

@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 const val MINIPROGRAM_SIGNIN_NAME = "小程序活动中心签到"
 const val QQ_GIFT_SIGNIN_NAME = "QQ游戏中心周签到礼包"
 const val XINYUE_SIGNIN_NAME = "悦享卡每日礼包"
-const val SUPERCORE_SIGNIN_NAME = "超核组队活动"
+const val SUPERCORE_SIGNIN_NAME = "超核活动（含组队）"
 
 /**
  * 一块签到**这一轮真的签上了**之后要说的那句话。

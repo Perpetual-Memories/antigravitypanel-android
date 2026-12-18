@@ -125,7 +125,7 @@ import com.nzd.antigravitypanel.ui.component.rememberTextFilePicker
 import com.nzd.antigravitypanel.ui.component.rememberTextFileSaver
 import com.nzd.antigravitypanel.ui.component.rememberZipFileSaver
 import com.nzd.antigravitypanel.ui.component.rememberBlurBackdrop
-import com.nzd.antigravitypanel.ui.component.rememberTopBarGlassProgress
+import com.nzd.antigravitypanel.ui.component.rememberMiuixTopBarButtonProgress
 import com.nzd.antigravitypanel.ui.detail.MatchDetailScreen
 import com.nzd.antigravitypanel.ui.detail.MatchDetailViewModel
 import com.nzd.antigravitypanel.ui.droplog.DropLogScreen
@@ -2503,9 +2503,10 @@ private fun RootPage(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val blurEnabled = LocalBarBlurEnabled.current
-    // 账号胶囊（TopBarGlassCapsuleSurface）还读这份旧的滚动进度；右侧按钮改由
-    // GlassTopAppBar 自己的浮动状态驱动，两者都看 MiuixScrollBehavior 的滚动偏移。
-    val glassProgress = rememberTopBarGlassProgress(scrollBehavior)
+    // 账号胶囊和右侧 GlassIconButton 都用 Miuix 0.9.5 的显隐进度（同一个滚动偏移判据、
+    // 同一段 350ms 线性过渡）；玻璃材质本身也在 `MiuixTopBarCapsuleSurface` 里切到了
+    // `GlassTopAppBarDefaults.buttonMaterial()`，和顶栏按钮同源。
+    val glassProgress = rememberMiuixTopBarButtonProgress(scrollBehavior)
     BarBlurHost(enabled = blurEnabled) {
         val pageBackdrop = LocalPageBackdrop.current
         // 必须罩住整个 Scaffold：账号胶囊在 topBar 槽位里组合，读的是这个进度。

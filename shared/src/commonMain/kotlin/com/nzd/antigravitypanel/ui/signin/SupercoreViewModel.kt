@@ -189,12 +189,19 @@ class SupercoreViewModel(
                     val holds = holdsResult.getOrDefault(emptyMap())
                     val points = runCatching { api.points(credential, plan, role) }
                         .getOrDefault(SupercorePoints(null, null))
+                    val signDays = if (plan.balanceFlow != null) {
+                        runCatching { api.balance(credential, plan, role) }.getOrNull()
+                            ?: _state.value.status.signDays
+                    } else {
+                        null
+                    }
                     apply(
                         plan = plan,
                         status = buildStatus(
                             plan = plan,
                             holds = holds,
                             points = points,
+                            signDays = signDays,
                             signedToday = _state.value.status.signedToday && !_state.value.status.stale,
                             // 被队伍状态拦住时什么也没执行，所以保留今天"跑过一轮"的结论
                             settledToday = _state.value.status.settledToday &&
@@ -215,12 +222,19 @@ class SupercoreViewModel(
                     val holds = api.holds(credential, plan)
                     val points = runCatching { api.points(credential, plan, role) }
                         .getOrDefault(SupercorePoints(null, null))
+                    val signDays = if (plan.balanceFlow != null) {
+                        runCatching { api.balance(credential, plan, role) }.getOrNull()
+                            ?: _state.value.status.signDays
+                    } else {
+                        null
+                    }
                     apply(
                         plan = plan,
                         status = buildStatus(
                             plan = plan,
                             holds = holds,
                             points = points,
+                            signDays = signDays,
                             signedToday = _state.value.status.signedToday && !_state.value.status.stale,
                             // 只读刷新不发写请求，今天"跑过一轮"的结论不能被它抹掉
                             settledToday = _state.value.status.settledToday &&
@@ -480,6 +494,75 @@ class SupercoreViewModel(
 
         // 同样不吞：读不到 holdList 时后面的 remain 全是 0，会静默什么都不领
         val holds0 = api.holds(credential, plan)
+
+        // 0) 新版活动（31899 起删了组队和积分抽奖）：「立即签到」是每天一次的动作，
+        //    hold 只有 0/1。先把它点上，后面的累计签到领奖 / 签到抽奖才会解锁。
+        plan.signActionFlow?.let { flow ->
+            val hold = holds0[flow]
+            if (hold != null && hold.total > 0 && hold.remain <= 0) signedToday = true
+        }
+        val signActionFlow = plan.signActionFlow
+        if (signActionFlow != null && (holds0[signActionFlow]?.remain ?: 0) > 0) {
+            try {
+                val data = runWrite(credential, plan, signActionFlow, role, userAttach)
+                val refusal = refusalMessage(data)
+                if (refusal != null) {
+                    if (refusal.contains("开启") || refusal.contains("未开始")) {
+                        notStarted = true
+                        message = refusal
+                        return finish(
+                            plan = plan,
+                            credential = credential,
+                            role = role,
+                            signedToday = signedToday,
+                            settledToday = settledToday,
+                            signedNow = signedNow,
+                            notes = notes,
+                            notStarted = true,
+                            message = message,
+                        )
+                    }
+                    if (refusal.contains("已签到") || refusal.contains("已领取") ||
+                        refusal.contains("重复") || refusal.contains("明日") ||
+                        refusal.contains("明天")
+                    ) {
+                        signedToday = true
+                    } else if (hint.isBlank()) {
+                        hint = refusal
+                    }
+                } else {
+                    signedToday = true
+                    signedNow = true
+                    hint = ""
+                    val reward = rewardTextOf(data)
+                    if (reward.isNotBlank() && reward != "抽奖成功") notes += "签到：$reward"
+                }
+            } catch (e: SupercoreApiException) {
+                if (e.notStarted) {
+                    notStarted = true
+                    message = e.msg.orEmpty()
+                    return finish(
+                        plan = plan,
+                        credential = credential,
+                        role = role,
+                        signedToday = signedToday,
+                        settledToday = settledToday,
+                        signedNow = signedNow,
+                        notes = notes,
+                        notStarted = true,
+                        message = message,
+                    )
+                }
+                if (e.alreadyDone) {
+                    signedToday = true
+                } else if (hint.isBlank()) {
+                    hint = e.msg.orEmpty()
+                }
+            } catch (t: Throwable) {
+                if (hint.isBlank()) hint = t.message.orEmpty()
+            }
+        }
+
         // 1) 任务积分。两条任务都是"完成了才给领"，服务端用 remain 卡着。
         for (flow in plan.taskFlows) {
             if ((holds0[flow]?.remain ?: 0) <= 0) continue
@@ -584,16 +667,71 @@ class SupercoreViewModel(
             }
         }
 
-        // 3) 抽奖。领完积分再读一次，别拿旧余额去算能抽几次。
+        // 2.5) 其他一次性领奖按钮（如「超核专属头像领奖」）：能领就领；条件不满足或
+        //      已经领过就跳过，不把它的拒绝当成这一轮失败。
+        for (flow in plan.bonusFlows) {
+            if ((holds0[flow]?.remain ?: 0) <= 0) continue
+            try {
+                val data = runWrite(credential, plan, flow, role, userAttach)
+                val refusal = refusalMessage(data)
+                if (refusal != null) {
+                    if (refusal.contains("开启") || refusal.contains("未开始")) {
+                        notStarted = true
+                        message = refusal
+                        return finish(
+                            plan = plan,
+                            credential = credential,
+                            role = role,
+                            signedToday = signedToday,
+                            settledToday = settledToday,
+                            signedNow = signedNow,
+                            notes = notes,
+                            notStarted = true,
+                            message = message,
+                        )
+                    }
+                } else {
+                    val reward = rewardTextOf(data)
+                    if (reward.isNotBlank() && reward != "抽奖成功") notes += "领奖：$reward"
+                }
+            } catch (e: SupercoreApiException) {
+                if (e.notStarted) {
+                    notStarted = true
+                    message = e.msg.orEmpty()
+                    return finish(
+                        plan = plan,
+                        credential = credential,
+                        role = role,
+                        signedToday = signedToday,
+                        settledToday = settledToday,
+                        signedNow = signedNow,
+                        notes = notes,
+                        notStarted = true,
+                        message = message,
+                    )
+                }
+                // 已经领过 / 条件没到：跳过
+            } catch (t: Throwable) {
+                // 网络抖动：跳过这一个按钮
+            }
+        }
+
+        // 3) 抽奖。先读一次最新的 holds / 余额（签到和领奖会改变它们）。
         var draws = 0
         var lastError: String? = null
-        val pointsBefore = runCatching { api.points(credential, plan, role) }
-            .getOrDefault(SupercorePoints(null, null))
+        val hasLegacyPoints = plan.pointsFlow != null
+        val pointsBefore = if (hasLegacyPoints) {
+            runCatching { api.points(credential, plan, role) }
+                .getOrDefault(SupercorePoints(null, null))
+        } else {
+            SupercorePoints(null, null)
+        }
         val holdsBefore = runCatching { api.holds(credential, plan) }.getOrDefault(holds0)
-        var left = pointsBefore.remain ?: 0
-        var drawsLeft = plan.lotteryFlow?.let { holdsBefore[it]?.remain } ?: 0
-        val lotteryFlow = plan.lotteryFlow
 
+        // 3a) 老一期：攒积分、花 drawCost 积分抽奖（一颗大方形按钮）。
+        val lotteryFlow = plan.lotteryFlow?.takeIf { hasLegacyPoints }
+        var left = pointsBefore.remain ?: 0
+        var drawsLeft = lotteryFlow?.let { holdsBefore[it]?.remain } ?: 0
         while (lotteryFlow != null &&
             left >= plan.drawCost &&
             drawsLeft > 0 &&
@@ -620,16 +758,68 @@ class SupercoreViewModel(
             }
         }
 
-        // 抽完再读一次真实余额 / 次数；没抽就沿用刚才那份
-        val holdsFinal = if (draws > 0) {
-            runCatching { api.holds(credential, plan) }.getOrDefault(holdsBefore)
-        } else {
-            holdsBefore
+        // 3b) 新版（签到抽奖）：「立即抽奖」「回流用户额外抽奖」这类 0/1 次数的按钮，
+        //     不花积分，hold 里 remain > 0 就点；条件没到（比如常规抽奖要满 2 天）
+        //     服务端会拒，跳过这一种换下一种，不把整轮打成失败。
+        val signDrawFlows = plan.drawFlows.filter { it != plan.lotteryFlow }
+        for (flow in signDrawFlows) {
+            var remain = holdsBefore[flow]?.remain ?: 0
+            var attempts = 0
+            while (remain > 0 && draws < MAX_DRAWS_PER_RUN && attempts < MAX_DRAWS_PER_RUN) {
+                attempts++
+                try {
+                    val data = runWrite(credential, plan, flow, role, userAttach)
+                    val refusal = refusalMessage(data)
+                    if (refusal != null) {
+                        if (hint.isBlank()) hint = refusal
+                        break
+                    }
+                    notes += rewardTextOf(data)
+                    draws++
+                    remain--
+                    hint = ""
+                    notStarted = false
+                } catch (e: SupercoreApiException) {
+                    if (e.notStarted) {
+                        notStarted = true
+                        message = e.msg.orEmpty()
+                        break
+                    }
+                    if (!e.alreadyDone && hint.isBlank()) hint = e.msg.orEmpty()
+                    break
+                } catch (t: Throwable) {
+                    if (hint.isBlank()) hint = t.message.orEmpty()
+                    break
+                }
+            }
+            if (notStarted) break
         }
-        val pointsFinal = if (draws > 0) {
+        if (notStarted) {
+            return finish(
+                plan = plan,
+                credential = credential,
+                role = role,
+                signedToday = signedToday,
+                settledToday = settledToday,
+                signedNow = signedNow,
+                notes = notes,
+                notStarted = true,
+                message = message,
+            )
+        }
+
+        // 操作完再读一次真实状态；读取失败就沿用操作前那份
+        val holdsFinal = runCatching { api.holds(credential, plan) }.getOrDefault(holdsBefore)
+        val pointsFinal = if (hasLegacyPoints) {
             runCatching { api.points(credential, plan, role) }.getOrDefault(pointsBefore)
         } else {
             pointsBefore
+        }
+        val signDaysFinal = if (plan.balanceFlow != null) {
+            runCatching { api.balance(credential, plan, role) }.getOrNull()
+                ?: _state.value.status.signDays
+        } else {
+            null
         }
 
         // 这一轮跑到了最后（没在"没开始 / 没成团"那两处提前 return）：
@@ -642,6 +832,7 @@ class SupercoreViewModel(
             plan = plan,
             holds = holdsFinal,
             points = pointsFinal,
+            signDays = signDaysFinal,
             signedToday = signedToday,
             settledToday = settledToday,
             notStarted = notStarted,
@@ -678,10 +869,17 @@ class SupercoreViewModel(
         val holds = runCatching { api.holds(credential, plan) }.getOrDefault(emptyMap())
         val points = runCatching { api.points(credential, plan, role) }
             .getOrDefault(SupercorePoints(null, null))
+        val signDays = if (plan.balanceFlow != null) {
+            runCatching { api.balance(credential, plan, role) }.getOrNull()
+                ?: _state.value.status.signDays
+        } else {
+            null
+        }
         val status = buildStatus(
             plan = plan,
             holds = holds,
             points = points,
+            signDays = signDays,
             signedToday = signedToday,
             settledToday = settledToday,
             notStarted = notStarted,
@@ -706,10 +904,16 @@ class SupercoreViewModel(
     ): String? {
         if (notes.isEmpty()) return null
         val signNotes = notes.filter { it.startsWith("签到：") }
-        val drawNotes = notes.filterNot { it.startsWith("签到：") }
+        val bonusNotes = notes.filter { it.startsWith("领奖：") }
+        val drawNotes = notes.filterNot {
+            it.startsWith("签到：") || it.startsWith("领奖：")
+        }
         return buildList {
             if (signNotes.isNotEmpty()) {
                 add("已签到，获得 ${signNotes.joinToString("、") { it.removePrefix("签到：") }}")
+            }
+            if (bonusNotes.isNotEmpty()) {
+                add("已领取 ${bonusNotes.joinToString("、") { it.removePrefix("领奖：") }}")
             }
             if (drawNotes.isNotEmpty()) {
                 val more = if (drawNotes.size > 5) " 等" else ""
@@ -722,6 +926,7 @@ class SupercoreViewModel(
         plan: SupercorePlan,
         holds: Map<Int, SupercoreHold>,
         points: SupercorePoints,
+        signDays: Int? = null,
         signedToday: Boolean,
         settledToday: Boolean,
         notStarted: Boolean,
@@ -729,17 +934,36 @@ class SupercoreViewModel(
     ): SupercoreStatus {
         val signClaimed = plan.signFlows.count { (holds[it]?.remain ?: 1) <= 0 }
         val taskClaimed = plan.taskFlows.count { (holds[it]?.remain ?: 1) <= 0 }
-        val lottery = plan.lotteryFlow?.let { holds[it] }
+        // 老一期：积分抽奖只有一颗大按钮，次数看它自己的 hold。
+        // 新版：签到抽奖可能有多颗（常规 / 回流额外），次数是各颗 hold 的合计。
+        val lottery = plan.lotteryFlow?.takeIf { plan.pointsFlow != null }?.let { holds[it] }
+        val drawHolds = plan.drawFlows.mapNotNull { holds[it] }
+        val drawsRemain = when {
+            lottery != null -> lottery.remain
+            drawHolds.isNotEmpty() -> drawHolds.sumOf { it.remain }
+            else -> null
+        }
+        val drawsTotal = when {
+            lottery != null -> lottery.total
+            drawHolds.isNotEmpty() -> drawHolds.sumOf { it.total }
+            else -> null
+        }
+        // 新版「立即签到」按天重置：remain 变 0 就说明今天已经签过了，
+        // 比只靠「这一轮领到了签到奖励」推更准（用户在网页签过也算）。
+        val signActionDone = plan.signActionFlow?.let { flow ->
+            holds[flow]?.let { it.total > 0 && it.remain <= 0 }
+        } == true
         return SupercoreStatus(
             points = points.remain,
             pointsTotal = points.total,
+            signDays = signDays,
             signClaimed = signClaimed,
             signTotal = plan.signFlows.size,
             tasksClaimed = taskClaimed,
             tasksTotal = plan.taskFlows.size,
-            drawsRemain = lottery?.remain,
-            drawsTotal = lottery?.total,
-            signedToday = signedToday,
+            drawsRemain = drawsRemain,
+            drawsTotal = drawsTotal,
+            signedToday = signedToday || signActionDone,
             settledToday = settledToday,
             notStarted = notStarted,
             // 一旦判过"这一期结束了"就一直保持收起，直到重新导入凭证 / 换活动网址
@@ -861,9 +1085,14 @@ private fun endedText(message: String): Boolean =
 private fun refusalMessage(data: JsonObject): String? {
     val msg = data.string("msg").orEmpty().trim()
     if (msg.isBlank() || msg.contains("未中奖")) return null
+    // 领到奖励时服务端也是 `ret=0 + msg`（「恭喜您获得了礼包： xxx」）—— 先认成功文案，
+    // 否则新版那些「累计签到…」的拒绝关键字会把成功误判成拒绝。
+    if (msg.contains("恭喜") || msg.contains("成功")) return null
     val markers = listOf(
         "未", "不能", "失败", "限制", "超过", "上限", "不足", "重复",
-        "已领取", "已签到", "明日", "明天", "开启", "结束",
+        "已领取", "已签到", "已抽", "明日", "明天", "开启", "结束",
+        // 新版签到奖励 / 签到抽奖的条件拒绝（累计签到天数、满 N 天、资格）
+        "签到", "条件", "资格", "可领", "天数", "次数",
     )
     return msg.takeIf { text -> markers.any { text.contains(it) } }
 }

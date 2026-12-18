@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.data.supercore.SupercoreGiftRecord
 import com.nzd.antigravitypanel.data.supercore.SupercorePlan
 import com.nzd.antigravitypanel.data.supercore.SupercoreRole
+import com.nzd.antigravitypanel.ui.component.AppSegmentedTabRow
 import com.nzd.antigravitypanel.ui.component.InfoGrid
 import com.nzd.antigravitypanel.ui.component.rememberTextFilePicker
 import com.nzd.antigravitypanel.ui.settings.SettingsItemMargin
@@ -53,7 +54,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -94,7 +94,7 @@ fun SupercoreSection(
     var sheet by remember { mutableStateOf(false) }
     var confirmTeamDialog by remember { mutableStateOf(false) }
 
-    SmallTitle(text = "超核组队活动")
+    SmallTitle(text = "超核活动（含组队）")
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
@@ -170,12 +170,7 @@ fun SupercoreSection(
                 }
 
                 Text(
-                    text = when {
-                        // 签到天数打满之后就没签到这一步了，别再说"正在签到"
-                        state.running && state.status.signDone -> "正在领任务积分并抽奖…"
-                        state.running -> "正在领任务积分、签到并抽奖…"
-                        else -> supercorePlanLine(state.plan)
-                    },
+                    text = if (state.running) "正在签到、领奖并抽奖…" else supercorePlanLine(state.plan),
                     modifier = Modifier.padding(top = 6.dp),
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -195,16 +190,25 @@ fun SupercoreSection(
                 // 活动已结束时上面那行标题已经说明白，不再重复一句红字；
                 // 四格数字也一起收起来 —— 那一期已经作废，摆着只会被当成"还能领"。
                 if (state.available && !state.status.ended) {
+                    val hasSignDays = state.plan?.balanceFlow != null ||
+                        state.status.signDays != null
+                    val signLabel = if (hasSignDays) "签到奖励" else "签到"
+                    val signValue = if (state.status.signTotal > 0) {
+                        val count = "${state.status.signClaimed} / ${state.status.signTotal}"
+                        if (hasSignDays) count else "$count 天"
+                    } else {
+                        "—"
+                    }
                     InfoGrid(
                         items = buildList {
-                            add("积分" to (state.status.points?.toString() ?: "—"))
-                            add(
-                                "签到" to if (state.status.signTotal > 0) {
-                                    "${state.status.signClaimed} / ${state.status.signTotal} 天"
-                                } else {
-                                    "—"
-                                },
-                            )
+                            if (hasSignDays) {
+                                add(
+                                    "累计签到" to (state.status.signDays?.let { "$it 天" } ?: "—"),
+                                )
+                            } else {
+                                add("积分" to (state.status.points?.toString() ?: "—"))
+                            }
+                            add(signLabel to signValue)
                             // 显示「已抽 / 上限」而不是「剩余」：活动没开时服务端也会给
                             // remain=27（那是次数上限），直接摆"27 次"会被读成"已经抽了 27 次"。
                             add(
@@ -317,7 +321,15 @@ fun SupercoreSection(
 private fun supercorePlanLine(plan: SupercorePlan?): String {
     if (plan == null) return "还没读到这一期的活动配置"
     val title = plan.title.ifBlank { "活动 ${plan.activityId}" }
-    return "$title · 活动 ${plan.activityId} · ${plan.signFlows.size} 天签到 / ${plan.taskFlows.size} 个任务"
+    val parts = buildList {
+        if (plan.signActionFlow != null) add("每日签到")
+        if (plan.signFlows.isNotEmpty()) add("${plan.signFlows.size} 个签到奖励")
+        if (plan.taskFlows.isNotEmpty()) add("${plan.taskFlows.size} 个任务")
+        if (plan.drawFlows.isNotEmpty()) add("${plan.drawFlows.size} 个抽奖")
+        if (plan.lotteryFlow != null) add("积分抽奖")
+    }.joinToString(" / ")
+    return "$title · 活动 ${plan.activityId}" +
+        if (parts.isBlank()) "" else " · $parts"
 }
 
 /**
@@ -328,20 +340,17 @@ private fun supercorePlanLine(plan: SupercorePlan?): String {
  * 抽奖历史单独一页而不是塞在设置下面：它是**结果**，用户抽完就会想看，
  * 和"填网址 / 贴凭证"这种配置不是一类东西。
  */
-/** `TabRowWithContour` 的高度（`TabRowDefaults.TabRowWithContourHeight`）。 */
-private val SUPERCORE_TAB_HEIGHT = 45.dp
+/** 分段标签条高度：玻璃版 `GlassSegmentedTabRow` 是 40dp，无 backdrop 的普通 `TabRow` 是 42dp，按大的算。 */
+private val SUPERCORE_TAB_HEIGHT = 42.dp
 
-/** 外面那圈 Card 的上下各 12dp 内边距。 */
-private val SUPERCORE_TAB_CARD_PADDING = 12.dp
-
-/** TabRow 卡片与内容区之间留 8dp，别让选中胶囊贴着表单。 */
-private val SUPERCORE_TAB_GAP = 8.dp
+/** 标签条与内容区之间留 10dp（和地图分布页的 `spacedBy(10.dp)` 一致）。 */
+private val SUPERCORE_TAB_GAP = 10.dp
 
 /** 底栏高度，与 `ACTION_BUTTON_HEIGHT` 一致。 */
 private val SUPERCORE_ACTION_BAR_HEIGHT = 52.dp
 
 /** 底栏上方那 12dp 间距也算进固定高度里。 */
-private val SUPERCORE_SHEET_CHROME = SUPERCORE_TAB_HEIGHT + SUPERCORE_TAB_CARD_PADDING * 2 +
+private val SUPERCORE_SHEET_CHROME = SUPERCORE_TAB_HEIGHT +
     SUPERCORE_TAB_GAP + 12.dp + SUPERCORE_ACTION_BAR_HEIGHT
 
 /** 两个 Tab 共用的内容区高度：下限保证可用，上限避免整屏都被弹层吃掉。 */
@@ -371,7 +380,7 @@ private fun SupercoreSheet(
     GlassBottomSheet(
         backdrop = LocalPageBackdrop.current,
         show = show,
-        title = "超核组队活动",
+        title = "超核活动（含组队）",
         onDismissRequest = onDismiss,
     ) { _ ->
         // 两个 Tab 共用「同一块固定高度的内容区 + 同一根底栏」，切 Tab 时弹层高度不跳。
@@ -388,26 +397,14 @@ private fun SupercoreSheet(
             val paneHeight = (maxHeight - SUPERCORE_SHEET_CHROME)
                 .coerceIn(SUPERCORE_PANE_MIN_HEIGHT, SUPERCORE_PANE_MAX_HEIGHT)
             Column(modifier = Modifier.fillMaxWidth()) {
-                // 照 Miuix 示例应用里 5/6 个 tab 的写法：**Card 里放 TabRowWithContour**。
-                // 卡片是 surfaceContainer、分段条是 surface、选中药丸是 surfaceContainer，
-                // 所以选中的那个像从卡片里"挖"出来 —— 和示例的层级一致。
-                GlassCard(
+                // 和「地图分布」页顶部同一根分段标签条（玻璃轨道 + 滑动指示器），
+                // 不再套 Card + TabRowWithContour：那套是描边分段，和页面里的风格不是一套。
+                AppSegmentedTabRow(
+                    tabs = listOf("活动", "领奖记录"),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    insideMargin = PaddingValues(
-                        horizontal = SUPERCORE_TAB_CARD_PADDING,
-                        vertical = SUPERCORE_TAB_CARD_PADDING,
-                    ),
-                ) {
-                    TabRowWithContour(
-                        tabs = listOf("活动", "领奖记录"),
-                        selectedTabIndex = tab,
-                        onTabSelected = { tab = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        // 写死高度，上面的 chrome 计算才有确定的数
-                        height = SUPERCORE_TAB_HEIGHT,
-                    )
-                }
+                )
                 Spacer(modifier = Modifier.height(SUPERCORE_TAB_GAP))
                 Box(
                     modifier = Modifier
@@ -557,24 +554,34 @@ private fun SupercoreSettingsPane(
         )
 
         val credentialInput = credentialState.text.toString()
-        GlassTextField(
-            state = credentialState,
-            label = "请求头（T-OPENID / T-ACCESS-TOKEN）",
-            modifier = Modifier.fillMaxWidth(),
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-            trailingIcon = {
-                IconButton(
-                    onClick = { if (credentialInput.isNotBlank()) onSaveCredential(credentialInput) },
-                    enabled = credentialInput.isNotBlank(),
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.Ok.imageVector,
-                        contentDescription = "保存凭证",
-                        tint = MiuixTheme.colorScheme.onSurface,
-                    )
-                }
-            },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 长标题不能交给 GlassTextField 的浮动 label：它按单行高度把 label 顶出框外，
+            // 标题一换行就会和输入框里的第一行（T-OPENID:）叠在一起。
+            // 改成框外一行小标题，输入框本身不带 label（label 为空时那段浮动层直接隐藏）。
+            Text(
+                text = "请求头（T-OPENID / T-ACCESS-TOKEN）",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            GlassTextField(
+                state = credentialState,
+                label = "",
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { if (credentialInput.isNotBlank()) onSaveCredential(credentialInput) },
+                        enabled = credentialInput.isNotBlank(),
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Ok.imageVector,
+                            contentDescription = "保存凭证",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
+            )
+        }
 
         if (state.bound && state.error == null &&
             credentialInput == state.credentialRaw && credentialInput.isNotBlank()
@@ -595,11 +602,7 @@ private fun SupercoreSettingsPane(
         }
 
         if (state.error != null) {
-            Text(
-                text = state.error,
-                fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.error,
-            )
+            ErrorNotice(text = state.error)
         }
 
         // 风险提示放在开关上方：先看清风险，再决定要不要开自动
@@ -614,9 +617,9 @@ private fun SupercoreSettingsPane(
                 onCheckedChange = onAutoRunChange,
                 title = "打开APP自动签到、领奖并抽奖",
                 summary = if (autoRun) {
-                    "冷启动和每次刷新都会试一次；只花这个活动里攒的积分"
+                    "冷启动和每次刷新都会自动试一次"
                 } else {
-                    "关着：需要手动点「立即领取并抽奖」"
+                    "关着：下拉签到页可手动跑一次"
                 },
                 insideMargin = SettingsItemMargin,
             )
@@ -734,12 +737,9 @@ private fun SupercoreRecordsPane(
                     ),
                 )
 
-                error != null -> Text(
+                error != null -> ErrorNotice(
                     text = "领奖记录没拉到：$error",
                     modifier = Modifier.padding(horizontal = 24.dp),
-                    textAlign = TextAlign.Center,
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.error,
                 )
 
                 else -> Text(
@@ -768,11 +768,9 @@ private fun SupercoreRecordsPane(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         if (error != null) {
-            Text(
+            ErrorNotice(
                 text = error,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
         }
         GlassCard(

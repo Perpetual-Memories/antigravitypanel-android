@@ -132,8 +132,10 @@ class SupercoreApi(
             ?: throw SupercoreActivityException("活动页配置认不出来，可能官方换版了")
         val plan = supercorePlanFromConfig(url, config, nowSec)
             ?: throw SupercoreActivityException("活动配置里没有活动号")
-        if (plan.lotteryFlow == null) {
-            throw SupercoreActivityException("认不出这一期的抽奖按钮")
+        // 老一期要求必须认出积分抽奖大按钮；31899 起删了积分抽奖，只剩签到 / 签到抽奖 /
+        // 累计签到领奖，按旧的「lotteryFlow == null」判会把整期活动判成认不出来。
+        if (!plan.ready) {
+            throw SupercoreActivityException("认不出这一期的活动按钮")
         }
         return plan
     }
@@ -159,6 +161,21 @@ class SupercoreApi(
         val flow = plan.pointsFlow ?: return SupercorePoints(null, null)
         val data = runFlow(credential, plan, flow, role)
         return pointsOf(data)
+    }
+
+    /**
+     * 「累计已签到 N 天」（`c-text-dynamic` 的 `{{balance}}`）。
+     *
+     * 31899 起取代了「当前积分」：活动没有积分了，签到天数直接由服务端这个 flow 给。
+     */
+    suspend fun balance(
+        credential: SupercoreCredential,
+        plan: SupercorePlan,
+        role: SupercoreRole? = null,
+    ): Int? {
+        val flow = plan.balanceFlow ?: return null
+        val data = runFlow(credential, plan, flow, role)
+        return data.int("balance")
     }
 
     /**

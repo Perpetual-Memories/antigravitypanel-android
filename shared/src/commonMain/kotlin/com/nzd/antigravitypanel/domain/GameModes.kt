@@ -48,6 +48,8 @@ private val OFFICIAL_MAP_NAMES: Map<Int, String> = mapOf(
     20 to "朔望计划",
     21 to "冰点源起",
     22 to "禁魔岛",
+    // S4 季中新增：灵笼联动图，历史战绩里 iMapId=24（以前显示成「未知(24)」）
+    24 to "大都会×灵笼",
     30 to "猎场-新手关",
 
     300 to "空间站",
@@ -66,7 +68,7 @@ private val OFFICIAL_MAP_NAMES: Map<Int, String> = mapOf(
     424 to "月海火线",
 )
 
-private val HUNT_MAP_IDS = setOf(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 30, 112, 114, 115)
+private val HUNT_MAP_IDS = setOf(12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 30, 112, 114, 115)
 private val TOWER_MAP_IDS = setOf(300, 304, 306, 308, 309, 310, 311)
 private val TIME_HUNT_MAP_IDS = setOf(321, 322, 323, 324, 424)
 

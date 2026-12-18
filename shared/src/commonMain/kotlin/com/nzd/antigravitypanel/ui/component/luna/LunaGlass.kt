@@ -6,11 +6,12 @@ import androidx.compose.ui.graphics.Shape
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
- * Luna v1.1.3 的玻璃材质（从 GlassPoc 的复刻成果搬过来的那颗）。
+ * Luna v1.5.2 的玻璃材质（从 GlassPoc 的复刻成果搬过来的那颗，1.5.2 参数已同步）。
  *
- * 管线：`noiseDither(0.0045)` → `blur(11dp)` → `g06.e/f` 三层颜色混合
- * （PlusDarker → SoftLight → HardLight）→ 柔光档再跑 `MiuixGlass` 主 shader
- * （SDF 超椭圆折射 + 反射 + 双光源 + 大半径颜色采样）与全分辨率 rim 高光。
+ * 管线：`noiseDither(0.0045)` → `blur(look.blurRadius)`（柔光 11dp / 轻透磨砂 6dp）→
+ * `g06.e/f` 三层颜色混合（PlusDarker → SoftLight → HardLight）→ 柔光档再跑 `MiuixGlass`
+ * 主 shader（SDF 超椭圆折射 + 反射 + 双光源 + 大半径颜色采样，ior 2 / 宽 55 / 厚 40 /
+ * reflectOffset 0）与全分辨率 rim 高光。
  *
  * 和原先那套 Nexio 材质（`vibrancy + blur + lens`）的区别：
  * - 那套只有"糊 + 边缘折射"，观感是一块磨砂圆片；

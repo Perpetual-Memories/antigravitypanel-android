@@ -26,7 +26,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Luna v1.1.3 玻璃材质的实际实现。
+ * Luna v1.5.2 玻璃材质的实际实现。
+ *
+ * 与 v1.1.3 的差异集中在 `LunaGlassLook`（ior / edgeWidth / edgeThickness / blurRadius /
+ * reflectOffset）和主 shader（`LunaGlassShader.kt`）；渲染管线与 uniform 布局不变。
  *
  * ⚠️ 这条路径**必须**有 backdrop：材质是"从后面那块层上采样再改"，没有采样源时
  * 画出来的只是一块色片。调用方（`TopBarGlassCapsule`）负责在 backdrop 为 null 时
@@ -44,7 +47,8 @@ internal actual fun Modifier.lunaTopBarGlass(
     alpha: Float,
 ): Modifier {
     if (!isRuntimeShaderSupported()) return this
-    val look = if (darkTheme) LunaGlassLook.Dark else LunaGlassLook.Light
+    val baseLook = if (darkTheme) LunaGlassLook.Dark else LunaGlassLook.Light
+    val look = remember(baseLook, material) { baseLook.forMaterial(material) }
     val rimShader = remember(material) {
         if (material == LunaBottomBarMaterial.SoftLightGlass) {
             RuntimeShader(LUNA_RIM_SHADER)
@@ -71,7 +75,6 @@ internal actual fun Modifier.lunaTopBarGlass(
     )
 }
 
-private val LUNA_BLUR = 11.dp
 private const val LUNA_NOISE = 0.0045f
 private const val SOURCE_DENSITY = 3f
 private const val OVERSPILL_DP = 3f
@@ -87,7 +90,7 @@ private fun BackdropEffectScope.lunaEffects(
 ) {
     if (!isRuntimeShaderSupported()) return
     noiseDither(LUNA_NOISE)
-    blur(LUNA_BLUR.toPx())
+    blur(look.blurRadius.dp.toPx())
     lunaColorLayers(look, layerAlpha)
     if (material == LunaBottomBarMaterial.SoftLightGlass) {
         lunaMain(look, layerAlpha)
@@ -148,11 +151,11 @@ private fun BackdropEffectScope.lunaMain(look: LunaGlassLook, layerAlpha: Float)
             layerAlpha.coerceIn(0f, 1f),
             edgeFullPx / scale,
             look.edgeThickness * sourceScale / scale,
-            600f * sourceScale / scale,
+            look.reflectOffset * sourceScale / scale,
         )
         setFloatUniform(
             "in_iorRefl",
-            8.0f,
+            look.ior,
             look.reflectStrength,
             look.reflectLighten,
             look.colorPow,

@@ -245,7 +245,7 @@ private fun SupercoreSignInRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "超核组队活动",
+                text = "超核活动（含组队）",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -482,7 +482,12 @@ internal fun supercoreSummaryText(
     if (status.stale) return if (loading) "正在确认今天的状态…" else "还没确认今天的状态"
     val parts = buildList {
         status.points?.let { add("积分 $it") }
-        if (status.signTotal > 0) add("签到 ${status.signClaimed}/${status.signTotal}")
+        // 新版（31899 起）没有积分，改显示服务端「累计已签到 N 天」，领奖进度改叫「领奖」
+        status.signDays?.let { add("累计签到 $it 天") }
+        if (status.signTotal > 0) {
+            val label = if (status.signDays != null) "领奖" else "签到"
+            add("$label ${status.signClaimed}/${status.signTotal}")
+        }
         // 「已抽 / 上限」而不是「剩余」：活动没开时 remain 就是上限 27，
         // 写"剩 27 次"会让人以为自己一次没抽却已经占了 27 次额度。
         if (status.drawsTotal != null && status.drawsRemain != null) {

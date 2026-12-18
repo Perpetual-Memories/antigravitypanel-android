@@ -168,6 +168,7 @@ fun XinyueSection(
 
     CredentialSheet(
         show = sheet,
+        title = "悦享卡每日礼包",
         hint = "在心悦 App 里进「我的卡 → 悦享卡」抓一次请求，把 T-OPENID 和 T-ACCESS-TOKEN " +
             "两个请求头粘进来（一行一个）。凭证只保存在本机（加密），不会上传到任何服务器；" +
             "重新登录心悦后会失效，那时得重新抓一次。",

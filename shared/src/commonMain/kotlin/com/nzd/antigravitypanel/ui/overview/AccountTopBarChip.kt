@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,10 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nzd.antigravitypanel.data.repo.AccountProfile
-import com.nzd.antigravitypanel.ui.component.TopBarGlassCapsuleSurface
+import com.nzd.antigravitypanel.ui.component.MiuixTopBarCapsuleSurface
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Contacts
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -99,9 +101,9 @@ private val LOGIN_DOT_SIZE = 8.dp
  * @param showLoginDot 右上角那颗红点。是否显示由调用方定（开关开着且没登录），
  *   登录成功后自然消失 —— 这里不自己读 cookie，免得两处判据打架。
  *
- * ⚠️ 这颗胶囊的**玻璃底跟着顶栏右侧按钮一起淡入淡出**（[TopBarGlassCapsuleSurface]）。
- * 所以它必须被摆在 `BlurredBar` 的 `startGlass` 槽位（宿主 AppContent 的 RootPage），
- * 顶栏的 `navigationIcon` 里只留一个同高的占位 —— 原因见 `TopBarGlassLayer` 的注释。
+ * ⚠️ 这颗胶囊的玻璃底已经迁到 Miuix 0.9.5 的材质（[MiuixTopBarCapsuleSurface]）：
+ * `GlassTopAppBarDefaults.buttonMaterial()/buttonStroke()/buttonFill()`，和顶栏右侧的
+ * `GlassIconButton` 同源、同显隐进度、同为 44dp 高。
  */
 @Composable
 fun AccountTopBarChip(
@@ -117,13 +119,11 @@ fun AccountTopBarChip(
     // 红点在胶囊**外面**那一层：Row 带 clip，画在里面的东西超出去就被裁掉。
     // Box 本身不加 clip，只把点击和水波纹留给里面的 Row。
     Box(modifier = modifier) {
-        // 玻璃底和顶栏右侧那几颗按钮同源（同一条滚动进度、同一套材质/阴影）：
-        // 页面停在顶部时它是透明的，内容一开始滚、或者手指在顶部往下拉，才随弹簧淡入。
-        // ⚠️ 这一颗**必须画在 BlurredBar 那层不被裁的 overlay 上**（见 AppContent 的
-        // RootPage → startGlass）：顶栏自带 clipToBounds，阴影溢出到 42dp 之外会被切成直边。
-        TopBarGlassCapsuleSurface {
+        // 和顶栏右侧那几颗 GlassIconButton 同一套 Miuix 0.9.5 玻璃材质与显隐进度。
+        MiuixTopBarCapsuleSurface {
             Row(
                 modifier = Modifier
+                    .height(GlassTopAppBarDefaults.ButtonSize)
                     // 裁切必须在最外层：水波纹画以前的那层 graphicsLayer 会被它的形状裁到，
                     // 不先裁的话那圈扩散圆会长成一个圆角矩形而不是胶囊
                     .clip(CHIP_SHAPE)
@@ -136,9 +136,8 @@ fun AccountTopBarChip(
                         onClick = onClick,
                     )
                     .capsuleRipple(interactionSource)
-                    // 垂直 6dp：头像 30dp ⇒ 胶囊高 42dp，和右侧那几颗玻璃按钮**等高**。
-                    // 等高不是强迫症：两侧一起淡入时，高度差 2dp 会被看成"左边那颗没对齐"。
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    // 高 44dp = GlassTopAppBarDefaults.ButtonSize，和右侧玻璃按钮等高。
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AccountAvatar(url = profile?.avatarUrl.orEmpty())

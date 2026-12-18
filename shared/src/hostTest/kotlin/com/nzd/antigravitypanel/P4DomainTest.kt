@@ -604,6 +604,9 @@ class P4DomainTest {
         assertEquals(GameMode.HUNT, modeOf(20))
         assertEquals(GameMode.HUNT, modeOf(22))
         assertEquals(GameMode.TOWER, modeOf(311))
+        // S4 季中新增：大都会×灵笼（历史战绩里的 24 / 未知(24)）
+        assertEquals("大都会×灵笼", mapNameOf(24))
+        assertEquals(GameMode.HUNT, modeOf(24))
     }
 
     // ---------------- 地图聚合 ----------------
@@ -668,8 +671,8 @@ class P4DomainTest {
             listOf("S4 赛季", "S3 赛季", "S2 赛季", "S1 赛季", "S0 赛季"),
             sections.map { it.title },
         )
-        // S4·朔望计划（2026-09-22 上线）：朔望计划 + 禁魔岛
-        assertEquals(listOf(20, 22), sections[0].entries.map { it.mapId })
+        // S4·朔望计划（2026-09-22 上线）：朔望计划 + 禁魔岛；季中新增 24 大都会×灵笼
+        assertEquals(listOf(20, 22, 24), sections[0].entries.map { it.mapId })
         assertEquals(listOf(18, 15), sections[1].entries.map { it.mapId })
         // 官方次序是樱之渊在前（19 然后 13）
         assertEquals(listOf(19, 13), sections[2].entries.map { it.mapId })

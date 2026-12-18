@@ -97,6 +97,44 @@ class MapLocalDropsTest {
     }
 
     /**
+     * 24 大都会×灵笼：官方 `center.map.item.list` 还没收录 24（连 key 都没有），
+     * 但这张图的掉落物「原初异变」在 `collection.pendant.list`（藏馆·装扮）里有 ——
+     * 照挂件图鉴建出这一格，名字/图标/解锁状态都用图鉴的值。
+     */
+    @Test
+    fun createsMap24DropFromPendantCollection() {
+        val icon = "https://nzm.playerhub.qq.com/playerhub/60106/4/object/T_Icons_Pendant_Head_Box_All_BiotechHelmet_B.PNG"
+        val merged = mergeLocalDrops(
+            drops = emptyMap(),
+            pendants = listOf(pendant("原初异变", owned = true).copy(quality = 4, icon = icon)),
+        )
+        val item = merged.getValue(24).single()
+        assertEquals("原初异变", item.name)
+        assertEquals("24", item.mapID)
+        assertEquals(4, item.quality)
+        assertEquals(icon, item.icon)
+        assertTrue(item.owned)
+        // 图鉴里还没拿到（或没拉到挂件列表）时不硬造一格
+        assertFalse(
+            mergeLocalDrops(emptyMap(), listOf(pendant("原初异变", owned = true)), pendantsLoaded = false)
+                .containsKey(24),
+        )
+        assertFalse(mergeLocalDrops(emptyMap(), emptyList(), pendantsLoaded = true).containsKey(24))
+    }
+
+    /** 官方以后也把 24 下发了同名那件：按名字判重，不重复补。 */
+    @Test
+    fun map24DoesNotDuplicateWhenServerStartsSendingIt() {
+        val icon = "https://nzm.playerhub.qq.com/playerhub/60106/4/object/T_Icons_Pendant_Head_Box_All_BiotechHelmet_B.PNG"
+        val merged = mergeLocalDrops(
+            drops = mapOf(24 to listOf(drop("原初异变", itemID = "server-24"))),
+            pendants = listOf(pendant("原初异变", owned = true).copy(icon = icon)),
+        )
+        assertEquals(1, merged.getValue(24).size)
+        assertEquals("server-24", merged.getValue(24).single().itemID)
+    }
+
+    /**
      * 挂件图鉴那发失败、也没有上次的缓存：整条跳过。
      * 凭空报一件"未解锁"会让「未毕业」筛选永远剔不掉这张图。
      */

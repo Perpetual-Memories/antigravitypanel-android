@@ -20,10 +20,11 @@ const val SUPERCORE_DRAW_COST = 5
 /**
  * 计划缓存的格式版本。
  *
- * 加队伍相关 flow（`teamInfoFlow` / `confirmTeamFlow`）时升到 2：
- * 旧缓存解出来这两个字段是 null，会让队伍检查整个跳过 → 又回到"网络繁忙"。
+ * v2 加了队伍相关 flow（`teamInfoFlow` / `confirmTeamFlow`）；
+ * v3 加了新版签到活动的三类 flow（`signActionFlow` / `drawFlows` / `bonusFlows` / `balanceFlow`）——
+ * 旧缓存解出来全是默认值，会把「立即签到」和「签到抽奖」整个跳过。
  */
-const val SUPERCORE_PLAN_VERSION = 2
+const val SUPERCORE_PLAN_VERSION = 3
 
 /**
  * 从活动页配置里认出来的一张「领奖按钮」。
@@ -38,6 +39,11 @@ data class SupercoreButton(
     val y: Int,
     val width: Int,
     val height: Int,
+    /**
+     * 组件名。老一期是 `领奖按钮BPaJ2` 这种自动生成的串（分类只能靠几何位置）；
+     * 31899 起配置里写的是「立即签到」「累计签到1天领奖」这类人话，可以直接按名字认。
+     */
+    val name: String = "",
 ) {
     val area: Int get() = width * height
 }
@@ -56,18 +62,36 @@ data class SupercorePlan(
     val title: String = "",
     /** 页面自带的 `quaFlowId`，返回所有 flow 的 remain/total（`holdList`）。 */
     val holdsFlow: Int? = null,
-    /** `c-text-dynamic` 那个「当前积分」的 flow。 */
+    /** `c-text-dynamic` 那个「当前积分」的 flow（老一期：`{{remain}}` + 「当前积分」）。 */
     val pointsFlow: Int? = null,
-    /** 抽奖按钮。 */
+    /**
+     * `c-text-dynamic` 那个「累计已签到 N 天」的 flow（31899 起：`{{balance}}` + 「累计已签到」）。
+     * 和 [pointsFlow] 是两代模板的同一个组件位置，不会同时出现。
+     */
+    val balanceFlow: Int? = null,
+    /** 老一期的大方形积分抽奖按钮。 */
     val lotteryFlow: Int? = null,
-    /** 「今日登录游戏」「每日完成任意模式游戏」这类积分任务的领取 flow。 */
+    /**
+     * 新版活动的「立即签到」button-reward（31899 是 544291）。
+     * 按天重置（hold 0/1）；它是每天签到动作本身，和后面领累计签到奖励不是一回事。
+     */
+    val signActionFlow: Int? = null,
+    /**
+     * 新版活动的「签到抽奖」按钮（如「立即抽奖-常规满2天」「回流用户额外抽奖」）。
+     * 不花积分，按各自 hold 的 remain 次数点；条件没到（如累计签到满 2 天）时服务端会拒。
+     */
+    val drawFlows: List<Int> = emptyList(),
+    /** 其余一次性领奖按钮（如「超核专属头像领奖」）；条件不满足时跳过，不算失败。 */
+    val bonusFlows: List<Int> = emptyList(),
+    /** 「今日登录游戏」「每日完成任意模式游戏」这类积分任务的领取 flow（老一期）。 */
     val taskFlows: List<Int> = emptyList(),
-    /** 每日签到的 9 颗（按 1..n 天顺序）。 */
+    /** 每日签到 / 累计签到领奖的按钮（老一期 9 颗每日奖励；新版 9 颗「累计签到N天领奖」）。 */
     val signFlows: List<Int> = emptyList(),
     val drawCost: Int = SUPERCORE_DRAW_COST,
     /**
      * 队伍信息 flow（`queryFlowIdInviteInfo`）。返回 `confirm` / `current_mate` / `limit_mate`，
      * 用来判断"成团了没有"——没成团时服务端对领取只回一句"网络繁忙"，看不出原因。
+     * 31899 起活动页移除了组队组件，这个字段为 null。
      */
     val teamInfoFlow: Int? = null,
     /** 队长确认成团的 flow（`queryFlowIdConfirmTeam`）。 */
@@ -80,8 +104,20 @@ data class SupercorePlan(
     val planVersion: Int = 0,
     val fetchedAtSec: Long = 0,
 ) {
-    /** 够不够跑起来。缺抽奖按钮就没法自动抽，宁可报错也别瞎点。 */
-    val ready: Boolean get() = activityId > 0 && lotteryFlow != null
+    /**
+     * 够不够跑起来。至少得认出一种能操作的按钮，否则宁可报错也别瞎点。
+     * 老一期要求必须认出抽奖大按钮；新版没有积分抽奖（只有签到 / 领奖 / 签到抽奖），
+     * 再按旧的 `lotteryFlow != null` 判会把整期活动判成「认不出抽奖按钮」。
+     */
+    val ready: Boolean
+        get() = activityId > 0 && (
+            lotteryFlow != null ||
+                signActionFlow != null ||
+                drawFlows.isNotEmpty() ||
+                signFlows.isNotEmpty() ||
+                taskFlows.isNotEmpty() ||
+                bonusFlows.isNotEmpty()
+            )
 }
 
 /**
@@ -180,11 +216,16 @@ fun extractSupercoreConfig(js: String): JsonObject? {
 /**
  * 配置 → flow 计划。
  *
- * 分类规则（对着 31115 这期真配置校过）：
- * - 数量最多、等尺寸、尺寸在 150..320 × 24..90 的那组 = 每日签到（本期 9 颗，204×47）；
- * - 在签到组上方、数量 2..4 的同尺寸小组 = 积分任务（本期 2 颗，176×47）；
- * - 剩下的、近似正方的大按钮 = 抽奖（本期 213×214）；
- * - `c-text-dynamic` 里 targetText 含 `{{remain}}` 的 = 积分。
+ * 两代活动模板：
+ * - **31899 起（新版）**：配置里组件名是人话。
+ *   「立即签到」→ 每天签到动作；名字含「抽奖」→ 签到抽奖（按 hold remain 次数点）；
+ *   「累计签到N天领奖」→ 签到领奖组（按 N 排序）；「超核…领奖」→ 一次性附加奖励；
+ *   `c-text-dynamic` 的 `{{balance}}` + 「累计已签到」→ 累计签到天数。
+ * - **31115 等（旧版）**：名字是自动生成的乱串，按几何位置分类：
+ *   数量最多、等尺寸、尺寸在 150..320 × 24..90 的那组 = 每日签到（9 颗，204×47）；
+ *   在签到组上方、数量 2..4 的同尺寸小组 = 积分任务（2 颗，176×47）；
+ *   剩下的、近似正方的大按钮 = 积分抽奖（213×214）；
+ *   `c-text-dynamic` 里 targetText 含 `{{remain}}` / prepend 含「积分」的 = 积分。
  *
  * 认不出签到组时**不抛**：签到 flow 留空，其余照跑。宁可少领一块，
  * 也别让一次模板改动把整个功能打哑。
@@ -199,6 +240,7 @@ fun supercorePlanFromConfig(
 
     var holdsFlow: Int? = null
     var pointsFlow: Int? = null
+    var balanceFlow: Int? = null
     var teamInfoFlow: Int? = null
     var confirmTeamFlow: Int? = null
     val buttons = ArrayList<SupercoreButton>()
@@ -227,13 +269,25 @@ fun supercorePlanFromConfig(
                         y = style.px("top"),
                         width = style.px("width"),
                         height = style.px("height"),
+                        name = component.string("name").orEmpty(),
                     )
                 }
 
-                "c-text-dynamic" -> if (flow > 0 && pointsFlow == null) {
+                "c-text-dynamic" -> if (flow > 0) {
                     val target = data.string("targetText").orEmpty()
                     val prepend = data.string("prependText").orEmpty()
-                    if (target.contains("remain") || prepend.contains("积分")) pointsFlow = flow
+                    if (pointsFlow == null &&
+                        (target.contains("remain") || prepend.contains("积分"))
+                    ) {
+                        pointsFlow = flow
+                    }
+                    // 31899 起同一个组件位置换成了「累计已签到 {{balance}}」
+                    if (balanceFlow == null &&
+                        (target.contains("balance", ignoreCase = true) ||
+                            prepend.contains("签到"))
+                    ) {
+                        balanceFlow = flow
+                    }
                 }
 
                 // 组队组件不挂 flowID，它的 flow 全在 configurationData 里
@@ -250,28 +304,81 @@ fun supercorePlanFromConfig(
         }
     }
 
-    val groups = buttons.groupBy { it.width to it.height }.values
+    // ---- 先按组件名认新版模板（31899 起配置里带了人话名字）----
+    // 新版：立即签到 / 立即抽奖 / 回流用户额外抽奖 / 累计签到N天领奖 / 超核专属头像领奖。
+    // 旧版（31115 等）：名字是自动生成的乱串，一条都匹配不上，会全部落到下面的几何规则。
+    val signDayPattern = Regex("""累计签到\s*(\d+)\s*天""")
+    val milestoneButtons = ArrayList<Pair<Int, SupercoreButton>>()
+    val namedDraws = ArrayList<SupercoreButton>()
+    val namedBonuses = ArrayList<SupercoreButton>()
+    var signActionFlow: Int? = null
+
+    // 只有确实像新版模板（有 balance 文本 flow 或「累计签到N天领奖」按钮）才按名字分；
+    // 旧版配置名字是乱串，直接走下面的几何规则，避免某颗老按钮名字里碰巧带「抽奖」被误认。
+    val namedTemplate = balanceFlow != null ||
+        buttons.any { signDayPattern.containsMatchIn(it.name) }
+    if (namedTemplate) {
+        for (button in buttons) {
+            val name = button.name.trim()
+            if (name.isEmpty()) continue
+            val signDay = signDayPattern.find(name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            when {
+                signDay != null && name.contains("领奖") -> milestoneButtons += signDay to button
+                name.contains("抽奖") -> namedDraws += button
+                name.contains("超核") && name.contains("领奖") -> namedBonuses += button
+                name.contains("立即签到") -> if (signActionFlow == null) signActionFlow = button.flowId
+                name.contains("签到") && !name.contains("领奖") && !name.contains("累计") ->
+                    if (signActionFlow == null) signActionFlow = button.flowId
+            }
+        }
+    }
+
+    val namedSign = milestoneButtons
+        .sortedWith(compareBy({ it.first }, { it.second.y }, { it.second.x }))
+        .map { it.second }
+    val namedSignIds = namedSign.map { it.flowId }.toSet()
+    val consumedIds = namedSignIds +
+        namedDraws.map { it.flowId } +
+        namedBonuses.map { it.flowId } +
+        listOfNotNull(signActionFlow)
+    val remainingButtons = buttons.filter { it.flowId !in consumedIds }
+
+    // ---- 旧版模板：按几何位置分类 ----
+    // 数量最多、等尺寸、尺寸在 150..320 × 24..90 的那组 = 签到/领奖；
+    // 在签到组上方、数量 2..4 的同尺寸小组 = 积分任务；
+    // 剩下的近似正方的大按钮 = 积分抽奖。
+    val groups = remainingButtons.groupBy { it.width to it.height }.values
     val signGroup = groups
         .filter { it.size >= 5 && it.first().width in 150..320 && it.first().height in 24..90 }
         .maxByOrNull { it.size }
-    val sign = signGroup?.sortedWith(compareBy({ it.y }, { it.x })).orEmpty()
-    val signTop = signGroup?.minOfOrNull { it.y } ?: Int.MAX_VALUE
+    val geometrySign = signGroup?.sortedWith(compareBy({ it.y }, { it.x })).orEmpty()
+    val sign = (namedSign + geometrySign).distinctBy { it.flowId }
+    val signTop = sign.minOfOrNull { it.y } ?: Int.MAX_VALUE
     val signIds = sign.map { it.flowId }.toSet()
 
     val taskGroup = groups
         .filter { it !== signGroup && it.size in 2..4 }
         .filter { it.first().height in 24..90 && it.first().width in 100..320 }
+        .filter { group -> group.all { it.flowId !in signIds } }
         .filter { it.minOf { button -> button.y } < signTop }
         .maxByOrNull { it.size }
     val tasks = taskGroup?.sortedWith(compareBy({ it.y }, { it.x })).orEmpty()
     val taskIds = tasks.map { it.flowId }.toSet()
 
-    val lottery = buttons
+    val lottery = remainingButtons
         .filter { it.flowId !in signIds && it.flowId !in taskIds }
         .filter { it.width >= 120 && it.height >= 120 }
         .filter { abs(it.width - it.height) <= max(it.width, it.height) / 4 }
         .maxByOrNull { it.area }
         ?.flowId
+
+    val drawFlows = namedDraws
+        .sortedWith(compareBy({ it.y }, { it.x }))
+        .map { it.flowId }
+        .filter { it != lottery }
+    val bonusFlows = namedBonuses
+        .sortedWith(compareBy({ it.y }, { it.x }))
+        .map { it.flowId }
 
     return SupercorePlan(
         url = url,
@@ -291,7 +398,11 @@ fun supercorePlanFromConfig(
             .ifBlank { config.string("activity_name").orEmpty() },
         holdsFlow = holdsFlow,
         pointsFlow = pointsFlow,
+        balanceFlow = balanceFlow,
         lotteryFlow = lottery,
+        signActionFlow = signActionFlow,
+        drawFlows = drawFlows,
+        bonusFlows = bonusFlows,
         taskFlows = tasks.map { it.flowId },
         signFlows = sign.map { it.flowId },
         teamInfoFlow = teamInfoFlow?.takeIf { it > 0 },
