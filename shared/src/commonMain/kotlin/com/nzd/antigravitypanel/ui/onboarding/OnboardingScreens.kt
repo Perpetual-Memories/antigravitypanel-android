@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -74,6 +75,7 @@ import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.nzd.antigravitypanel.data.yyb.YYB_LOGIN_TITLE
 import com.nzd.antigravitypanel.resources.Res
 import com.nzd.antigravitypanel.resources.hyperos_check
 import com.nzd.antigravitypanel.ui.about.DISCLAIMER_LINES
@@ -437,7 +439,13 @@ private fun LoginOptions(
             )
         }
         LoginRowContent(label = "扫码登录", selected = false, onClick = onOpenScanner)
-        LoginRowContent(label = "应用宝电脑版微信登录", selected = false, onClick = onOpenYybLogin)
+        LoginRowContent(
+            label = YYB_LOGIN_TITLE,
+            selected = false,
+            onClick = onOpenYybLogin,
+            // 统一后的名称较长，17sp 在 60dp 卡片里会折行；缩到 14sp 保证单行。
+            fontSize = 14.sp,
+        )
         LoginRowContent(label = "导入 HAR", selected = false, onClick = onPickHar)
         LoginRowContent(label = "手动输入 Cookie", selected = false, onClick = onOpenManualCookie)
     }
@@ -450,6 +458,7 @@ private fun LoginRowContent(
     selected: Boolean,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    fontSize: TextUnit = CardTextSize,
 ) {
     Row(
         modifier = modifier
@@ -475,7 +484,7 @@ private fun LoginRowContent(
         NexioText(
             text = label,
             color = Color(0xFF1A1A1A),
-            fontSize = CardTextSize,
+            fontSize = fontSize,
             modifier = Modifier.weight(1f),
         )
         if (selected) {

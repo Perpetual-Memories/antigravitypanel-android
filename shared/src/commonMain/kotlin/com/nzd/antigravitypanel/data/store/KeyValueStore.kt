@@ -301,6 +301,14 @@ object StoreKey {
     const val OVERVIEW_HIDE_EXTRA_SIGNIN = "overview_hide_extra_signin"
 
     /**
+     * 概览页「每日签到」卡片显示哪几块签到（`OverviewSignInItem` 名字逗号分隔）。
+     *
+     * `null` = 从没设置过（读旧键 [OVERVIEW_HIDE_EXTRA_SIGNIN] 兼容）；`""` = 四块全不显示。
+     * 旧键继续按「是否只剩小程序」派生写入，供旧版本 / 旧备份回退用。
+     */
+    const val OVERVIEW_SIGNIN_ITEMS = "overview_signin_items"
+
+    /**
      * 「代理模式」的**一次性**标记，存在即代表"下一次冷启动要保护一轮"。
      *
      * ⚠️ 它**不是**普通的持久化开关，别照 [SIGNIN_AUTO] 那套"没写过就是开"来读：
@@ -342,6 +350,18 @@ object StoreKey {
     const val HIDE_MECHA_IN_HISTORY = "hide_mecha_in_history"
 
     /**
+     * 概览页「在线时长」卡当前展示的内容：[...OnlineCardContent] 的名字。
+     * 不存在 / 认不出来 = 默认 `PLAYTIME`（在线时长）。
+     */
+    const val OVERVIEW_ONLINE_CARD = "overview_online_card"
+
+    /**
+     * 概览页「小目标」配置（[com.nzd.antigravitypanel.data.settings.SmallGoal.encode] 的
+     * `mapId|type|target`）。不存在 = 还没设过小目标（卡片退回在线时长）。
+     */
+    const val OVERVIEW_SMALL_GOAL = "overview_small_goal"
+
+    /**
      * 周报里那个「赛季等级」的缓存，值形如 `2026-11-02|155`（周报的 `dtstatdate` + 等级）。
      *
      * 顶栏那个 `LV.n` 原本只读 `center.mweapon.list`，可那个接口的 `level` 是
@@ -350,4 +370,73 @@ object StoreKey {
      * 一周只多打一个请求。
      */
     const val WEEKLY_SEASON_LEVEL = "weekly_season_level"
+
+    /**
+     * 应用宝渠道扫码设备身份：32 位十六进制 GUID 与 36 位十六进制 QIMEI36。
+     *
+     * PC 2.0.3 起扫码设备必须每台独立且**长期稳定**（旧版全局共享的 qimei36 已被风控
+     * 拉黑；每次重新生成"新设备"本身也是风控信号）。用设备级键保存，不跟账号走——
+     * 同一台手机、同一个应用宝设备，切账号也只该是一台设备。
+     */
+    const val YYB_DEVICE_GUID = "yyb_device_guid"
+    const val YYB_DEVICE_QIMEI36 = "yyb_device_qimei36"
+
+    // ---- 云同步（坚果云 WebDAV）。全是设备级键，永不进入同步白名单 ----
+
+    /** 云同步总开关，只有 "1" 才是开。 */
+    const val CLOUD_ENABLED = "cloud_enabled"
+
+    /** WebDAV 服务器地址，默认坚果云 `https://dav.jianguoyun.com/dav/`。 */
+    const val CLOUD_URL = "cloud_url"
+
+    /** WebDAV 账号（坚果云注册邮箱）。 */
+    const val CLOUD_USER = "cloud_user"
+
+    /** WebDAV 应用密码（不是登录密码），存在加密 prefs 里，不上传、不进日志。 */
+    const val CLOUD_PASS = "cloud_pass"
+
+    /** 远端目录（相对服务器地址），默认 `AntigravityPanel`。 */
+    const val CLOUD_REMOTE_DIR = "cloud_remote_dir"
+
+    /** 自动同步周期（天）：1 / 3 / 7，默认 7。 */
+    const val CLOUD_FREQ_DAYS = "cloud_freq_days"
+
+    /** 仅 Wi-Fi 连接时自动同步，默认开；手动同步不受限。 */
+    const val CLOUD_WIFI_ONLY = "cloud_wifi_only"
+
+    /** 是否同步登录凭证（账号表 + 各套 Cookie）。默认关。 */
+    const val CLOUD_SYNC_CREDENTIALS = "cloud_sync_credentials"
+
+    /** 每设备在远端保留最近几份快照：3/5/10/20/30/40/50，或 0 = 全部保留（不删旧文件）。 */
+    const val CLOUD_KEEP_SNAPSHOTS = "cloud_keep_snapshots"
+
+    /** 上次成功同步时上传快照里的对局数（给「上次结果」行显示）。 */
+    const val CLOUD_LAST_MATCH_COUNT = "cloud_last_match_count"
+
+    /** 上次成功同步时上传快照里的对局详情数。 */
+    const val CLOUD_LAST_DETAIL_COUNT = "cloud_last_detail_count"
+
+    /** 本机设备 ID（32 位小写十六进制），首次启用同步时生成。 */
+    const val CLOUD_DEVICE_ID = "cloud_device_id"
+
+    /** 上次成功同步的 epoch 秒。 */
+    const val CLOUD_LAST_SYNC_AT = "cloud_last_sync_at"
+
+    /** 上次尝试同步的 epoch 秒（失败也记，用于自动重试退避）。 */
+    const val CLOUD_LAST_ATTEMPT_AT = "cloud_last_attempt_at"
+
+    /** 连续失败次数。 */
+    const val CLOUD_FAIL_COUNT = "cloud_fail_count"
+
+    /** 下次允许自动重试的 epoch 秒。 */
+    const val CLOUD_NEXT_RETRY_AT = "cloud_next_retry_at"
+
+    /** 上次同步失败的原因（给界面显示，不含密码）。 */
+    const val CLOUD_LAST_ERROR = "cloud_last_error"
+
+    /**
+     * 同步元数据（`CloudSyncModels.SyncMeta` 的 JSON）：每个可同步键的 `(t, o, v)`、
+     * 账号表按 openid 拆开的条目与墓碑。它本身在设备级键里，不参与同步。
+     */
+    const val CLOUD_SYNC_META = "cloud_sync_meta"
 }

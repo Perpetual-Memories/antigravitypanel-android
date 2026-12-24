@@ -126,7 +126,7 @@ fun AccountDetailSheet(
                 IconButton(onClick = onManageAccounts, enabled = !saving) {
                     Icon(
                         imageVector = MaterialGlyphs.PersonAddAlt1,
-                        contentDescription = "多账号管理",
+                        contentDescription = "多账号管理(Beta)",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
                 }

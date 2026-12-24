@@ -16,9 +16,10 @@ import (
 // Client owns one in-memory protocol runtime. No account or session data is
 // written to disk; Android only receives the QR image and one-time login code.
 type Client struct {
-	qr   *qr.Client
-	pool *protocol.Pool
-	db   *store.DB
+	qr     *qr.Client
+	pool   *protocol.Pool
+	db     *store.DB
+	device qr.DeviceIdentity
 
 	mu       sync.Mutex
 	sessions map[string]*sessionState
@@ -41,7 +42,21 @@ type qrPollResult struct {
 	ErrCode *int   `json:"errcode,omitempty"`
 }
 
+// NewClient creates a runtime with an in-memory generated device identity.
+// Android persists the identity via NewClientWithDevice so restarts reuse the
+// same GUID/QIMEI36 instead of looking like a brand-new PC every login.
 func NewClient() (*Client, error) {
+	return NewClientWithDevice("", "")
+}
+
+// NewClientWithDevice builds a runtime bound to a persisted device identity.
+// Empty or invalid guid/qimei36 are resolved into a fresh pair; callers should
+// persist DeviceGUID()/DeviceQimei36() before reusing them.
+func NewClientWithDevice(guid, qimei36 string) (*Client, error) {
+	device, err := qr.ResolveDevice(guid, qimei36)
+	if err != nil {
+		return nil, err
+	}
 	db, err := store.Open(":memory:")
 	if err != nil {
 		return nil, err
@@ -49,13 +64,22 @@ func NewClient() (*Client, error) {
 	cfg := protocol.DefaultConfig()
 	cfg.MaxLoginConcurrency = 1
 	cfg.MaxShortlinkConcurrency = 2
+	qrClient := qr.NewClient(8 * time.Second)
+	qrClient.SetDevice(device)
 	return &Client{
-		qr:       qr.NewClient(8 * time.Second),
+		qr:       qrClient,
 		pool:     protocol.NewPool(cfg, db),
 		db:       db,
+		device:   device,
 		sessions: map[string]*sessionState{},
 	}, nil
 }
+
+// DeviceGUID returns the appstore channel device GUID used by this client.
+func (c *Client) DeviceGUID() string { return c.device.GUID }
+
+// DeviceQimei36 returns the per-device QIMEI36 used by this client.
+func (c *Client) DeviceQimei36() string { return c.device.Qimei36 }
 
 // CreateQR returns JSON with session_id and a base64-encoded image supplied by
 // WeChat. Re-rendering a guessed QR URL is intentionally not supported.

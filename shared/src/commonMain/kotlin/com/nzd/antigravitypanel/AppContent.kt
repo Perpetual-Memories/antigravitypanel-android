@@ -48,6 +48,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
@@ -62,6 +65,12 @@ import com.nzd.antigravitypanel.data.backup.BackupExporter
 import com.nzd.antigravitypanel.data.backup.BackupImporter
 import com.nzd.antigravitypanel.data.backup.BackupImportResult
 import com.nzd.antigravitypanel.data.backup.looksLikeZip
+import com.nzd.antigravitypanel.data.cloud.CloudSyncManager
+import com.nzd.antigravitypanel.data.cloud.CloudSyncResult
+import com.nzd.antigravitypanel.data.cloud.CloudSyncRules
+import com.nzd.antigravitypanel.data.cloud.CloudSyncTracker
+import com.nzd.antigravitypanel.data.cloud.RoomCloudDetailStore
+import com.nzd.antigravitypanel.data.cloud.RoomCloudMatchStore
 import com.nzd.antigravitypanel.data.credential.CredentialSession
 import com.nzd.antigravitypanel.data.build.BuildPlan
 import com.nzd.antigravitypanel.data.build.BuildPlanStore
@@ -83,6 +92,7 @@ import com.nzd.antigravitypanel.data.repo.MatchRepository
 import com.nzd.antigravitypanel.data.repo.OverviewRepository
 import com.nzd.antigravitypanel.data.settings.MapSeasonFilter
 import com.nzd.antigravitypanel.data.settings.MatchMarks
+import com.nzd.antigravitypanel.data.settings.OverviewSignInItem
 import com.nzd.antigravitypanel.data.settings.ScoreUnitTarget
 import com.nzd.antigravitypanel.data.settings.OnboardingConsent
 import com.nzd.antigravitypanel.data.settings.UserSettings
@@ -153,6 +163,8 @@ import com.haooz.nexioui.motion.OobeSinOutEasing
 import com.nzd.antigravitypanel.ui.qrlogin.QrScannerScreen
 import com.nzd.antigravitypanel.ui.qrlogin.QrShareScreen
 import com.nzd.antigravitypanel.ui.qrlogin.YybQrLoginScreen
+import com.nzd.antigravitypanel.ui.settings.CloudSyncActions
+import com.nzd.antigravitypanel.ui.settings.CloudSyncScreen
 import com.nzd.antigravitypanel.ui.settings.SettingsScreen
 import com.nzd.antigravitypanel.ui.settings.SettingsUiState
 import com.nzd.antigravitypanel.ui.settings.ThemeSettingsActions
@@ -180,6 +192,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.nzd.antigravitypanel.util.isOnWifiNetwork
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
@@ -326,6 +339,9 @@ private enum class AppDetail {
      * 所以 `IdePage.WeeklyReport` 和 `from_source=5` 是配套的，别单独改其中一个。
      */
     WEEKLY_REPORT,
+
+    /** 云同步（坚果云 WebDAV）：连接配置、自动同步开关与状态。 */
+    CLOUD_SYNC,
 }
 
 /**
@@ -363,7 +379,9 @@ fun AppContent(
     colorMode: Int,
     onColorModeChange: (Int) -> Unit,
 ) {
-    val store = remember { createKeyValueStore() }
+    val rawStore = remember { createKeyValueStore() }
+    // 所有业务读写走追踪装饰器：可同步键的每次写入都会记 (t, 来源设备, 值)，缓存/设备键直接放行。
+    val store = remember { CloudSyncTracker(rawStore) }
     val session = remember { CredentialSession(store) }
     val activeOpenId by session.activeOpenId.collectAsState()
     val accounts by session.accounts.collectAsState()
@@ -374,6 +392,15 @@ fun AppContent(
     val marks = remember(activeOpenId) { MatchMarks(accountStore) }
     val api = remember(activeOpenId) { NzApi() }
     val database = remember { DatabaseProvider.get() }
+    val cloudSync = remember {
+        CloudSyncManager(
+            base = rawStore,
+            tracker = store,
+            matchStore = RoomCloudMatchStore(database.matchDao()),
+            detailStore = RoomCloudDetailStore(database.matchBossStatDao()),
+            appVersion = appVersionName(),
+        )
+    }
     val repository = remember(activeOpenId) {
         MatchRepository(api, database.matchDao(), ownerOpenId = session.activeOpenId)
     }
@@ -586,7 +613,7 @@ fun AppContent(
     val autoClaimXinyueGift by settings.autoClaimXinyueGift.collectAsState()
     val autoSupercore by settings.autoSupercore.collectAsState()
     val topBarAccountEnabled by settings.topBarAccount.collectAsState()
-    val hideOverviewExtraSignIn by settings.hideOverviewExtraSignIn.collectAsState()
+    val overviewSignInItems by settings.overviewSignInItems.collectAsState()
     val compositeScoreEnabled by settings.compositeScore.collectAsState()
     val scoreWanTargets by settings.scoreWanTargets.collectAsState()
     val hideMechaMatches by settings.hideMechaMatches.collectAsState()
@@ -602,6 +629,34 @@ fun AppContent(
     val pinned by marks.pinned.collectAsState()
     val favorite by marks.favorite.collectAsState()
     val buildPlan by buildPlanStore.plan.collectAsState()
+    val cloudState by cloudSync.state.collectAsState()
+
+    /**
+     * 云同步把远端合并写进本地（设置 / 账号 / 凭证可能都变了）之后，把内存里的各个持有者重读一遍。
+     * 步骤与「导入数据」那段逐条对齐 —— 那边做过的这里都要做，否则页面还挂着旧账号 / 旧设置。
+     */
+    suspend fun reloadAfterCloudSync(hadCookieBefore: Boolean) {
+        session.reload()
+        session.activeOpenId.value?.let { importedOwner ->
+            copyLegacyAccountData(store, importedOwner)
+            repository.claimLegacyData(importedOwner)
+        }
+        // Settings.restore() 会消费代理模式那个一次性标记；云同步不该顺手取消用户刚开的保护
+        val proxyWasOn = settings.proxyMode.value
+        settings.restore()
+        if (proxyWasOn) settings.setProxyMode(true)
+        marks.restore()
+        importState.restore()
+        buildPlanStore.restore()
+        qqGiftViewModel.reloadCredential()
+        xinyueViewModel.reloadCredential()
+        supercoreViewModel.restore()
+        if (!hadCookieBefore) {
+            overviewViewModel.restoreCached()
+            signInViewModel.restoreCached()
+            mapViewModel.restoreCached()
+        }
+    }
 
     // 模糊总开关（设置 → 主题设置 → 界面 → 模糊，也出现在首启引导的基础设置里）。
     // 落盘在 UserSettings，冷启动第一帧就能拿到真实值。
@@ -643,6 +698,35 @@ fun AppContent(
     /** 数据包的摘要，理由同上。 */
     val backupSummary = remember { ExportSummary() }
     val scope = rememberCoroutineScope()
+
+    /**
+     * 进入 App（冷启动后恢复完成，或从后台回到前台）时调一次自动同步检查。
+     * 是否真的上传由 CloudSyncManager 判断：开关 / 配置 / 仅 Wi-Fi / 退避 / 周期到期。
+     */
+    fun launchAutoCloudSync() {
+        scope.launch {
+            val hadCookieBefore = session.cookie.value != null
+            val wifi = withContext(Dispatchers.Default) { isOnWifiNetwork() }
+            val result = cloudSync.autoSyncIfDue(wifi)
+            if (result.ran && result.applied) reloadAfterCloudSync(hadCookieBefore)
+        }
+    }
+
+    val cloudLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(cloudLifecycleOwner, restored) {
+        if (!restored) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) launchAutoCloudSync()
+            }
+            cloudLifecycleOwner.lifecycle.addObserver(observer)
+            // 恢复完成时 Activity 往往已经处于 STARTED（冷启动），这里补触发首次检查；
+            // 之后每次从后台回前台由 ON_START 触发。到期判断与单飞锁保证不会重复上传。
+            launchAutoCloudSync()
+            onDispose { cloudLifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
     val yybLogin = remember(activeOpenId) {
         YybLoginRepository(
             engineFactory = ::createYybLoginEngine,
@@ -1096,6 +1180,7 @@ fun AppContent(
                     onOpenWiki = { openDetail(AppDetail.WIKI) },
                     onOpenDropLog = { openDetail(AppDetail.DROP_LOG) },
                     onOpenWeeklyReport = { openDetail(AppDetail.WEEKLY_REPORT) },
+                    onOpenCloudSync = { openDetail(AppDetail.CLOUD_SYNC) },
                     buildPlan = buildPlan,
                     firstWinCount = overviewState.firstWinCount,
                     overviewViewModel = overviewViewModel,
@@ -1133,17 +1218,25 @@ fun AppContent(
                         retentionMonths = retentionMonths,
                         autoRefreshMinutes = autoRefreshMinutes,
                         topBarAccountEnabled = topBarAccountEnabled,
-                        hideOverviewExtraSignIn = hideOverviewExtraSignIn,
+                        overviewSignInItems = overviewSignInItems,
                         scoreWanTargets = scoreWanTargets,
                         compositeScoreEnabled = compositeScoreEnabled,
                         hideMechaMatches = hideMechaMatches,
                         proxyModeEnabled = proxyModeEnabled,
                     ),
+                    cloudReady = CloudSyncRules.isReadyForSync(cloudState.config),
+                    cloudSummary = CloudSyncRules.summaryText(cloudState),
                     onAutoRefreshChange = { scope.launch { settings.setAutoRefreshMinutes(it) } },
                     onRetentionMonthsChange = { scope.launch { settings.setRetentionMonths(it) } },
                     onTopBarAccountChange = { scope.launch { settings.setTopBarAccount(it) } },
-                    onHideOverviewExtraSignInChange = {
-                        scope.launch { settings.setHideOverviewExtraSignIn(it) }
+                    onOverviewSignInItemToggle = { item ->
+                        scope.launch {
+                            // 与积分单位同样「读当前值再翻」，弹层条目不是实时快照
+                            val current = settings.overviewSignInItems.value
+                            settings.setOverviewSignInItems(
+                                if (item in current) current - item else current + item,
+                            )
+                        }
                     },
                     onScoreUnitToggle = { target ->
                         scope.launch {
@@ -1276,6 +1369,62 @@ fun AppContent(
                                     onAutoSupercoreChange = {
                                         scope.launch { settings.setAutoSupercore(it) }
                                     },
+                                )
+
+                                AppDetail.CLOUD_SYNC -> CloudSyncScreen(
+                                    state = cloudState,
+                                    liquidGlassEnabled = liquidGlassEnabled,
+                                    actions = CloudSyncActions(
+                                        onBack = ::closeDetail,
+                                        onEnabledChange = { enabled ->
+                                            scope.launch {
+                                                cloudSync.setEnabled(enabled)
+                                                // 刚打开开关：按自动同步规则立刻检查一次（未同步过 / 已到期就上传）
+                                                if (enabled) launchAutoCloudSync()
+                                            }
+                                        },
+                                        onFreqChange = { days ->
+                                            scope.launch { cloudSync.setFreqDays(days) }
+                                        },
+                                        onKeepChange = { count ->
+                                            scope.launch { cloudSync.setKeepSnapshots(count) }
+                                        },
+                                        onWifiOnlyChange = { value ->
+                                            scope.launch { cloudSync.setWifiOnly(value) }
+                                        },
+                                        onSyncCredentialsChange = { value ->
+                                            scope.launch {
+                                                cloudSync.setSyncCredentials(value)
+                                                // 刚把「同步登录凭证」打开：立刻做一次同步，否则要等下一个周期才把凭证传上去
+                                                if (value && cloudSync.state.value.config.enabled) {
+                                                    val hadCookie = session.cookie.value != null
+                                                    val result = cloudSync.syncNow(manual = true)
+                                                    if (result.applied) reloadAfterCloudSync(hadCookie)
+                                                }
+                                            }
+                                        },
+                                        onSaveConnection = { url, user, pass, dir ->
+                                            scope.launch {
+                                                if (cloudSync.saveConnection(url, user, pass, dir) == null) {
+                                                    // 保存成功就按自动同步规则检查一次（未同步过 / 已到期会立刻上传）
+                                                    launchAutoCloudSync()
+                                                }
+                                            }
+                                        },
+                                        onTestConnection = { url, user, pass ->
+                                            scope.launch { cloudSync.testConnection(url, user, pass) }
+                                        },
+                                        onSyncNow = { url, user, pass, dir ->
+                                            scope.launch {
+                                                if (cloudSync.saveConnection(url, user, pass, dir) != null) {
+                                                    return@launch
+                                                }
+                                                val hadCookie = session.cookie.value != null
+                                                val result = cloudSync.syncNow(manual = true)
+                                                if (result.applied) reloadAfterCloudSync(hadCookie)
+                                            }
+                                        },
+                                    ),
                                 )
 
                                 AppDetail.ABOUT -> AboutScreen(
@@ -1671,7 +1820,7 @@ fun AppContent(
                 yybQrShown = false
                 if (yybBackToScanner) scannerShown = true
             },
-            onRetry = { yybLogin.start() },
+            onRefresh = { yybLogin.refresh() },
         )
     }
     BackHandlerCompat(enabled = yybQrShown) {
@@ -1927,6 +2076,8 @@ private fun MainScreen(
     onOpenDropLog: () -> Unit,
     /** 概览顶栏的「周报」二级页。 */
     onOpenWeeklyReport: () -> Unit,
+    /** 设置 → 云同步二级页。 */
+    onOpenCloudSync: () -> Unit,
     onProxyModeChange: (Boolean) -> Unit,
     buildPlan: BuildPlan,
     detailVisible: Boolean,
@@ -1973,11 +2124,15 @@ private fun MainScreen(
     /** 用户划到 / 点到另一个一级页时调一次：收起还挂在这一屏上的 Snackbar。 */
     onLeavePage: () -> Unit,
     settings: SettingsUiState,
+    /** 云同步已开启且连接配置完整（设置页「云同步」副标题变绿）。 */
+    cloudReady: Boolean,
+    /** 设置页「云同步」入口的摘要（已开启 · 上次同步…）。 */
+    cloudSummary: String,
     onAutoRefreshChange: (Int) -> Unit,
     onRetentionMonthsChange: (Int) -> Unit,
     onTopBarAccountChange: (Boolean) -> Unit,
-    /** 「概览页隐藏除小程序外的签到」（设置 → 外观）。 */
-    onHideOverviewExtraSignInChange: (Boolean) -> Unit,
+    /** 「调整概览页显示的签到项目」（设置 → 外观）。 */
+    onOverviewSignInItemToggle: (OverviewSignInItem) -> Unit,
     onScoreUnitToggle: (ScoreUnitTarget) -> Unit,
     onCompositeScoreChange: (Boolean) -> Unit,
     onHideMechaMatchesChange: (Boolean) -> Unit,
@@ -2352,6 +2507,8 @@ private fun MainScreen(
                                     },
                                     onOpenBuildPlan = onOpenBuildPlan,
                                     plan = buildPlan,
+                                    // 概览「小目标」要和地图分布页的猎场统计同口径，直接复用那个 VM
+                                    huntMapEntries = mapViewModel.huntEntries,
                                     // 积分单位要跟着设置变，所以传对象而不是读好的 Boolean
                                     userSettings = userSettings,
                                     insets = insets,
@@ -2385,10 +2542,13 @@ private fun MainScreen(
 
                                 Tabs.SETTINGS -> SettingsScreen(
                                     state = settings,
+                                    cloudReady = cloudReady,
+                                    cloudSummary = cloudSummary,
+                                    onOpenCloudSync = onOpenCloudSync,
                                     onAutoRefreshChange = onAutoRefreshChange,
                                     onRetentionMonthsChange = onRetentionMonthsChange,
                                     onTopBarAccountChange = onTopBarAccountChange,
-                                    onHideOverviewExtraSignInChange = onHideOverviewExtraSignInChange,
+                                    onOverviewSignInItemToggle = onOverviewSignInItemToggle,
                                     onScoreUnitToggle = onScoreUnitToggle,
                                     onCompositeScoreChange = onCompositeScoreChange,
                                     onHideMechaMatchesChange = onHideMechaMatchesChange,

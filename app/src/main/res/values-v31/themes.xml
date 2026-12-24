@@ -1,19 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-    Android 12+ 的启动画面底色取 `windowSplashScreenBackground`，没有显式配置时
-    退回主题的 `windowBackground` —— `Theme.Material.NoActionBar` 那份是灰的
-    （浅色 #FAFAFA / 深色 #303030），所以冷启动会先闪一片灰。
+    正式主题 · 浅色。开屏（底色 + 动画图标 + 时长）是独立的 `Theme.AntigravityPanel.Starting`，
+    见 values/themes.xml（深色版 values-night/themes.xml）。这里只保留开屏退场后、
+    Compose 的 enableEdgeToEdge 接管之前用的正式主题：系统栏图标和浅色开屏同色系（深色图标），
+    深色版在 values-night-v31/themes.xml（浅色图标）。
 
-    这里显式给白底，和 HyperIsland 一致。minSdk 已经是 33，v31 这一档一定命中。
-
-    注意只改启动画面这一项，不要顺手改 `windowBackground`：那个是 Activity 的底色，
-    白色的话深色模式下 Compose 画出第一帧之前会闪一道白。
+    不要顺手改 `windowBackground`：那个是 Activity 的底色，改成白色的话深色模式下
+    Compose 画出第一帧之前会闪一道白。
     -->
     <style name="Theme.AntigravityPanel" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowSplashScreenBackground">@android:color/white</item>
-        <!-- 启动画面是白底，系统栏图标得用深色才看得见。
-             进到 Compose 之后由 enableEdgeToEdge 按当前主题接管，这里只管启动那一瞬。 -->
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>

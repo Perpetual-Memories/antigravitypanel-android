@@ -43,6 +43,19 @@ type LoginBufferCredentials struct {
 	Nickname               string `json:"nickname"`
 	ExpiresAt              int64  `json:"expires_at"`
 	ExpiresIn              int64  `json:"expires_in"`
+	// GUID 是应用宝 appstore 扫码设备标识，仅用于 Ual-Access-Guid 请求头，
+	// 不再写死 "web"。
+	GUID string `json:"guid,omitempty"`
+}
+
+// HTTPStatusError 保留上游状态码与响应体，供扫码层区分 403/429 风控拒绝与普通网络错误。
+type HTTPStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Body)
 }
 
 func CredentialsFromMap(m map[string]any) LoginBufferCredentials {
@@ -62,11 +75,12 @@ func CredentialsFromMap(m map[string]any) LoginBufferCredentials {
 		Nickname:               stringFromMap(m, "nickname"),
 		ExpiresAt:              expiresAt,
 		ExpiresIn:              expiresIn,
+		GUID:                   stringFromMap(m, "guid"),
 	}
 }
 
 func (c LoginBufferCredentials) ToMap() map[string]any {
-	return map[string]any{
+	values := map[string]any{
 		"openid":                    c.OpenID,
 		"accesstoken":               c.AccessToken,
 		"refreshtoken":              c.RefreshToken,
@@ -77,6 +91,10 @@ func (c LoginBufferCredentials) ToMap() map[string]any {
 		"expires_in":                defaultInt64(c.ExpiresIn, 7200),
 		"refresh_refreshed_at":      time.Now().Unix(),
 	}
+	if c.GUID != "" {
+		values["guid"] = c.GUID
+	}
+	return values
 }
 
 // ToMapForScan serializes credentials captured from a successful QR scan.
@@ -138,7 +156,9 @@ func (c *LoginBufferClient) FetchLoginBuffer(ctx context.Context, creds LoginBuf
 	var data map[string]any
 	if err = c.requestJSON(ctx, http.MethodPost, loginBufferURL, body, map[string]string{
 		"Content-Type":          "application/json",
+		"User-Agent":            AppUserAgent,
 		"Ual-Access-Businessid": loginBusinessID,
+		"Ual-Access-Guid":       defaultString(creds.GUID, "web"),
 		"Ual-Access-Timestamp":  ts,
 		"Ual-Access-Nonce":      nonce,
 		"Ual-Access-Signature":  sign(string(body), nonce, ts, loginAccessKey),
@@ -173,7 +193,9 @@ func (c *LoginBufferClient) RefreshCredentials(ctx context.Context, creds LoginB
 	var data map[string]any
 	if err = c.requestJSON(ctx, http.MethodPost, refreshTokenURL, body, map[string]string{
 		"Content-Type":          "application/json",
+		"User-Agent":            AppUserAgent,
 		"Ual-Access-Businessid": loginBusinessID,
+		"Ual-Access-Guid":       defaultString(creds.GUID, "web"),
 		"Ual-Access-Timestamp":  ts,
 		"Ual-Access-Nonce":      nonce,
 		"Ual-Access-Signature":  sign(string(body), nonce, ts, loginAccessKey),
@@ -214,11 +236,12 @@ func (c *LoginBufferClient) FetchUserInfo(ctx context.Context, creds LoginBuffer
 	ts, nonce := timestampMS(), nonce4()
 	var data map[string]any
 	err := c.requestJSON(ctx, http.MethodGet, userInfoURL, nil, map[string]string{
+		"User-Agent":              AppUserAgent,
 		"Ual-Access-Access-Token": creds.AccessToken,
 		"Ual-Access-Login-Type":   "2",
 		"Ual-Access-Openid":       creds.OpenID,
 		"Ual-Access-Businessid":   "pc_yyb",
-		"Ual-Access-Guid":         "web",
+		"Ual-Access-Guid":         defaultString(creds.GUID, "web"),
 		"Ual-Access-Nonce":        nonce,
 		"Ual-Access-Requestid":    fmt.Sprintf("%d", rand.Intn(9000)+1000),
 		"Ual-Access-Signature":    sign("", nonce, ts, ""),
@@ -240,6 +263,9 @@ func (c *LoginBufferClient) requestJSON(ctx context.Context, method, url string,
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", AppUserAgent)
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -253,7 +279,7 @@ func (c *LoginBufferClient) requestJSON(ctx context.Context, method, url string,
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data[:min(len(data), 200)]))
+		return &HTTPStatusError{StatusCode: resp.StatusCode, Body: string(data[:min(len(data), 200)])}
 	}
 	if err = json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("decode JSON: %w: %s", err, string(data[:min(len(data), 200)]))

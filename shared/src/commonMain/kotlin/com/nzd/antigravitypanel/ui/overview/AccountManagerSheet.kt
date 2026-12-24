@@ -92,7 +92,7 @@ fun AccountManagerSheet(
     GlassBottomSheet(
         backdrop = LocalPageBackdrop.current,
         show = show,
-        title = if (adding) "添加账号" else "多账号管理",
+        title = if (adding) "添加账号" else "多账号管理(Beta)",
         // 0.9.5 的 GlassBottomSheet 默认 insideMargin 只有横向 12dp（旧 OverlayBottomSheet 是 24dp），
         // 不显式给的话「添加账号」按钮和账号卡会几乎贴到屏幕边；按旧观感恢复左右 24dp，纵向仍由内容自己垫。
         insideMargin = DpSize(24.dp, 0.dp),

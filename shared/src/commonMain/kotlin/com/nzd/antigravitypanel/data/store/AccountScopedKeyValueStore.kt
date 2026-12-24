@@ -58,6 +58,10 @@ class AccountScopedKeyValueStore(
             StoreKey.WIKI_PROXY_MODE,
             StoreKey.COMPOSITE_SCORE,
             StoreKey.SCORE_WAN_TARGETS,
+            StoreKey.OVERVIEW_ONLINE_CARD,
+            StoreKey.OVERVIEW_SMALL_GOAL,
+            StoreKey.YYB_DEVICE_GUID,
+            StoreKey.YYB_DEVICE_QIMEI36,
         )
     }
 }

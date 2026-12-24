@@ -163,6 +163,7 @@ object BackupKeys {
         StoreKey.SUPERCORE_AUTO,
         StoreKey.TOP_BAR_ACCOUNT,
         StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN,
+        StoreKey.OVERVIEW_SIGNIN_ITEMS,
         StoreKey.COMPOSITE_SCORE,
         StoreKey.SCORE_WAN_TARGETS,
         StoreKey.PINNED_ROOMS,
@@ -171,6 +172,8 @@ object BackupKeys {
         StoreKey.MAP_SEASON_FILTER_TOWER,
         StoreKey.BUILD_PLAN,
         StoreKey.JSON_IMPORT_SUMMARY,
+        StoreKey.OVERVIEW_ONLINE_CARD,
+        StoreKey.OVERVIEW_SMALL_GOAL,
     )
 
     /**

@@ -75,7 +75,7 @@ private const val RIPPLE_FADE_OUT_DURATION = 180
 /** 未登录时的占位文案：第一行（昵称位）和第二行（分区位）。 */
 private const val LOGGED_OUT_TITLE = "账号未登录"
 // ⚠️ 比旧文案长（11sp 约 152dp），CHIP_TEXT_MAX_WIDTH 必须跟着放宽到 164dp，否则第二行会被省略号截断。
-private const val LOGGED_OUT_HINT = "轻触这里进入多账号管理(beta)"
+private const val LOGGED_OUT_HINT = "轻触这里进入多账号管理(Beta)"
 
 /** 未登录红点。8dp 是 Material 小号 badge 的口径，再大就会盖住头像。 */
 private val LOGIN_DOT_SIZE = 8.dp

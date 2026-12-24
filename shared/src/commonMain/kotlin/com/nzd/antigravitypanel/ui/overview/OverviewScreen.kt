@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,9 +38,15 @@ import com.nzd.antigravitypanel.data.repo.OverviewMode
 import com.nzd.antigravitypanel.data.repo.RecentFive
 import com.nzd.antigravitypanel.data.repo.countOf
 import com.nzd.antigravitypanel.data.repo.formatPlaytime
+import com.nzd.antigravitypanel.data.settings.OnlineCardContent
 import com.nzd.antigravitypanel.data.settings.ScoreUnitTarget
+import com.nzd.antigravitypanel.data.settings.SmallGoal
+import com.nzd.antigravitypanel.data.settings.SmallGoalType
 import com.nzd.antigravitypanel.data.settings.UserSettings
 import com.nzd.antigravitypanel.domain.ActivityEvent
+import com.nzd.antigravitypanel.domain.MapStatEntry
+import com.nzd.antigravitypanel.domain.huntScore
+import com.nzd.antigravitypanel.domain.mapNameOf
 import com.nzd.antigravitypanel.domain.soonestActivities
 import com.nzd.antigravitypanel.ui.build.BuildPlanCard
 import com.nzd.antigravitypanel.ui.component.ActivityRow
@@ -62,6 +69,8 @@ import com.nzd.antigravitypanel.ui.signin.SupercoreViewModel
 import com.nzd.antigravitypanel.ui.signin.XinyueViewModel
 import com.nzd.antigravitypanel.ui.signin.SignInViewModel
 import com.nzd.antigravitypanel.ui.theme.isInDarkTheme
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -107,6 +116,11 @@ fun OverviewScreen(
     onOpenBuildPlan: () -> Unit,
     plan: BuildPlan,
     /**
+     * 僵尸猎场各图的统计（官方优先、逐图本地兜底），供「小目标」卡读进度。
+     * 直接复用地图分布页那份口径（`MapDistributionViewModel.huntEntries`），不另发请求。
+     */
+    huntMapEntries: StateFlow<List<MapStatEntry>>,
+    /**
      * 画在列表首项的大标题（应用名）。null = 不画。
      *
      * 顶栏摆账号胶囊时由调用方传进来：那会儿顶栏里不能留大标题（下滑会被收走），
@@ -132,9 +146,16 @@ fun OverviewScreen(
     val scoreWanTargets by userSettings.scoreWanTargets.collectAsState()
     val scoreUseWan = ScoreUnitTarget.OVERVIEW_RECENT in scoreWanTargets
 
-    // 「概览页隐藏除小程序外的签到」。纯展示：三块签到照样请求、照样自动领，
-    // 只是不在这张卡里占三行；二级页不受影响（那边不接这个开关）。
-    val hideExtraSignIn by userSettings.hideOverviewExtraSignIn.collectAsState()
+    // 「调整概览页显示的签到项目」。纯展示：未勾选的项目照样请求、照样自动领，
+    // 只是不在这张卡里占行；二级页不受影响（那边不接可见集合）。
+    val visibleSignInItems by userSettings.overviewSignInItems.collectAsState()
+
+    // 在线时长卡：当前展示内容（在线时长 / 小目标）与小目标配置。
+    val onlineCard by userSettings.overviewOnlineCard.collectAsState()
+    val smallGoal by userSettings.smallGoal.collectAsState()
+    val huntEntries by huntMapEntries.collectAsState()
+    val scope = rememberCoroutineScope()
+    var editingGoal by remember { mutableStateOf(false) }
 
     val recent = state.recent
 
@@ -207,6 +228,20 @@ fun OverviewScreen(
                 verifying = state.cookieVerifying,
                 onOpenAccountDetail = onOpenAccountDetail,
                 onModeChange = viewModel::setMode,
+                onlineCard = onlineCard,
+                smallGoal = smallGoal,
+                huntEntries = huntEntries,
+                onSelectOnlineCard = { candidate ->
+                    when (candidate) {
+                        OnlineCardContent.PLAYTIME -> scope.launch {
+                            userSettings.setOverviewOnlineCard(OnlineCardContent.PLAYTIME)
+                        }
+                        OnlineCardContent.SMALL_GOAL -> {
+                            // 切到小目标就弹设置层；不先落盘也能弹，保存/清空时一起写
+                            editingGoal = true
+                        }
+                    }
+                },
             )
         }
 
@@ -232,7 +267,7 @@ fun OverviewScreen(
                 supercoreBound = supercoreState.bound,
                 supercoreError = supercoreState.error,
                 supercoreLoading = supercoreState.loading,
-                hideExtraSignIn = hideExtraSignIn,
+                visibleSignInItems = visibleSignInItems,
                 onClick = onOpenSignIn,
             )
         }
@@ -330,6 +365,26 @@ fun OverviewScreen(
             }
         }
     }
+
+    SmallGoalSheet(
+        show = editingGoal,
+        goal = smallGoal,
+        onSave = { goal ->
+            scope.launch { userSettings.saveSmallGoal(goal) }
+            editingGoal = false
+        },
+        onClear = {
+            scope.launch { userSettings.clearSmallGoal() }
+            editingGoal = false
+        },
+        onDismiss = {
+            // 还没存过小目标就直接关掉设置层：卡片退回在线时长，不摆一张空的小目标卡
+            editingGoal = false
+            if (smallGoal == null) scope.launch {
+                userSettings.setOverviewOnlineCard(OnlineCardContent.PLAYTIME)
+            }
+        },
+    )
 
     selectedEvent?.let { event ->
         GlassDialog(
@@ -450,6 +505,10 @@ private fun StatusGrid(
     verifying: Boolean,
     onOpenAccountDetail: () -> Unit,
     onModeChange: (OverviewMode) -> Unit,
+    onlineCard: OnlineCardContent,
+    smallGoal: SmallGoal?,
+    huntEntries: List<MapStatEntry>,
+    onSelectOnlineCard: (OnlineCardContent) -> Unit,
 ) {
     val modeMenuState = rememberGlassMenuState()
     val dismissModeMenu = remember(modeMenuState) { modeMenuState::dismiss }
@@ -479,6 +538,35 @@ private fun StatusGrid(
             horizontalAlignment = Alignment.Start,
         ) {
             GlassPopupMenuItems(entries = modeEntries, dismiss = dismissModeMenu)
+        }
+    }
+
+    // 「在线时长」卡的下拉菜单：切换展示内容（在线时长 / 小目标），锚在同一张卡下方。
+    val onlineMenuState = rememberGlassMenuState()
+    val dismissOnlineMenu = remember(onlineMenuState) { onlineMenuState::dismiss }
+    var onlineAnchorBounds by remember { mutableStateOf(Rect.Zero) }
+    val onlineEntries = remember(onlineCard, onSelectOnlineCard) {
+        listOf(
+            DropdownEntry(
+                items = OnlineCardContent.entries.map { candidate ->
+                    DropdownItem(
+                        text = candidate.label,
+                        selected = candidate == onlineCard,
+                        onClick = { onSelectOnlineCard(candidate) },
+                    )
+                },
+            ),
+        )
+    }
+    GlassMenuLayer(onlineMenuState) {
+        GlassPopup(
+            show = onlineMenuState.isOpen,
+            onDismissRequest = dismissOnlineMenu,
+            anchorBounds = onlineAnchorBounds,
+            backdrop = modeBackdrop,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            GlassPopupMenuItems(entries = onlineEntries, dismiss = dismissOnlineMenu)
         }
     }
 
@@ -531,12 +619,42 @@ private fun StatusGrid(
                     onClick = { modeMenuState.open() },
                 )
             }
+            val showingGoal = onlineCard == OnlineCardContent.SMALL_GOAL
+            val goal = smallGoal.takeIf { showingGoal }
+            val goalEntry = goal?.let { g -> huntEntries.firstOrNull { it.mapId == g.mapId } }
+            val goalCurrent: Int? = if (goal != null && goalEntry != null) {
+                when (goal.type) {
+                    // 官方口径 total 就是通关数；本地兜底那份 total 是场次（含没打完），要取 win
+                    SmallGoalType.CLEARS -> if (goalEntry.official) goalEntry.total else goalEntry.win
+                    SmallGoalType.SCORE -> goalEntry.huntScore()
+                }
+            } else {
+                null
+            }
+            val goalAchieved = goal != null && goalCurrent != null && goalCurrent >= goal.target
             StatCard(
-                title = "在线时长",
-                value = formatPlaytime(playtimeSec),
+                title = when {
+                    showingGoal && goal != null -> "小目标：${mapNameOf(goal.mapId)}"
+                    showingGoal -> "小目标：未设置"
+                    else -> "在线时长"
+                },
+                value = when {
+                    !showingGoal -> formatPlaytime(playtimeSec)
+                    goal == null -> "—"
+                    goalCurrent == null -> "— / ${goal.target} ${goal.type.unit}"
+                    else -> "$goalCurrent / ${goal.target} ${goal.type.unit}"
+                },
+                valueColor = when {
+                    !showingGoal -> MiuixTheme.colorScheme.onSurface
+                    goal == null || goalCurrent == null ->
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else -> goalProgressColor(goalAchieved)
+                },
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .onGloballyPositioned { onlineAnchorBounds = it.boundsInWindow() },
+                onClick = { onlineMenuState.open() },
             )
         }
     }
@@ -550,8 +668,13 @@ private fun StatusGrid(
  * ⚠️ 绿分深浅两套：深色模式下暗绿压在灰卡上读不出来，浅色模式下亮绿又会糊成一片。
  */
 @Composable
-private fun mechaTodayColor(count: Int): Color {
-    if (count < MECHA_TODAY_GOAL) return MiuixTheme.colorScheme.error
+private fun mechaTodayColor(count: Int): Color =
+    goalProgressColor(count >= MECHA_TODAY_GOAL)
+
+/** 达标 / 未达标的统一配色：未达成为主题红，达成为绿（深色用亮绿、浅色用暗绿）。 */
+@Composable
+private fun goalProgressColor(achieved: Boolean): Color {
+    if (!achieved) return MiuixTheme.colorScheme.error
     return if (isInDarkTheme()) Color(0xFF4CD964) else Color(0xFF1E8E3E)
 }
 

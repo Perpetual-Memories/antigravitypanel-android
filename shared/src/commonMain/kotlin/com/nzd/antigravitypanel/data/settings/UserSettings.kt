@@ -109,14 +109,13 @@ class UserSettings(
     val topBarAccount: StateFlow<Boolean> = _topBarAccount.asStateFlow()
 
     /**
-     * 「概览页隐藏除小程序外的签到」（设置 → 外观）。默认**关**。
+     * 「调整概览页显示的签到项目」（设置 → 外观）。默认四块全显示（[OverviewSignInItem.DEFAULT]）。
      *
-     * 开着时概览那张每日签到卡只留「小程序活动中心签到」一行，
-     * QQ 周签到 / 悦享卡 / 超核组队那三行不摆 —— 它们仍然照常请求、照常自动领，
-     * 只是不在概览占地方；二级页「每日签到」照旧全部显示。
+     * 多选集合：未勾选的项目只是不在概览卡片里占行，仍然照常请求、照常自动领；
+     * 二级页「每日签到」不接这个设置，照旧全部显示。
      */
-    private val _hideOverviewExtraSignIn = MutableStateFlow(DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN)
-    val hideOverviewExtraSignIn: StateFlow<Boolean> = _hideOverviewExtraSignIn.asStateFlow()
+    private val _overviewSignInItems = MutableStateFlow(OverviewSignInItem.DEFAULT)
+    val overviewSignInItems: StateFlow<Set<OverviewSignInItem>> = _overviewSignInItems.asStateFlow()
 
     /**
      * 「用综合分替换经济转化」（设置 → 实验性功能）。默认**开**。
@@ -145,6 +144,18 @@ class UserSettings(
      */
     private val _hideMechaMatches = MutableStateFlow(DEFAULT_HIDE_MECHA_MATCHES)
     val hideMechaMatches: StateFlow<Boolean> = _hideMechaMatches.asStateFlow()
+
+    /**
+     * 概览页「在线时长」卡当前展示内容：在线时长（默认）/ 小目标。
+     *
+     * 纯展示偏好：小目标用的地图统计与地图分布页同一份口径，不另发请求。
+     */
+    private val _overviewOnlineCard = MutableStateFlow(OnlineCardContent.PLAYTIME)
+    val overviewOnlineCard: StateFlow<OnlineCardContent> = _overviewOnlineCard.asStateFlow()
+
+    /** 概览页「小目标」配置；null = 还没设置过（此时卡片不该停在「小目标」）。 */
+    private val _smallGoal = MutableStateFlow<SmallGoal?>(null)
+    val smallGoal: StateFlow<SmallGoal?> = _smallGoal.asStateFlow()
 
     /**
      * 「代理模式（暂停官方同步）」（设置 → 实验性功能）。默认**关**。
@@ -231,8 +242,16 @@ class UserSettings(
 
         _topBarAccount.value = store.read(StoreKey.TOP_BAR_ACCOUNT) != "0"
 
-        // 默认关，所以只认 "1"
-        _hideOverviewExtraSignIn.value = store.read(StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN) == "1"
+        // 新键优先：null = 没设置过 → 按旧开关兼容（旧开关 "1" 表示只留小程序那一行），
+        // "" = 用户把所有勾都取消了 → 空集合。
+        val storedSignInItems = store.read(StoreKey.OVERVIEW_SIGNIN_ITEMS)
+        _overviewSignInItems.value = if (storedSignInItems != null) {
+            OverviewSignInItem.decode(storedSignInItems)
+        } else if (store.read(StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN) == "1") {
+            setOf(OverviewSignInItem.MINI_PROGRAM)
+        } else {
+            OverviewSignInItem.DEFAULT
+        }
 
         _compositeScore.value = store.read(StoreKey.COMPOSITE_SCORE) != "0"
 
@@ -240,6 +259,19 @@ class UserSettings(
 
         // 默认开，所以判"关"而不是判"开"
         _hideMechaMatches.value = store.read(StoreKey.HIDE_MECHA_IN_HISTORY) != "0"
+
+        _smallGoal.value = SmallGoal.decode(store.read(StoreKey.OVERVIEW_SMALL_GOAL))
+        val savedOnlineCard = OnlineCardContent.entries
+            .firstOrNull { it.name == store.read(StoreKey.OVERVIEW_ONLINE_CARD) }
+            ?: OnlineCardContent.PLAYTIME
+        // 没有有效小目标却记着「小目标」时退回在线时长，不留一张空卡
+        _overviewOnlineCard.value = if (
+            savedOnlineCard == OnlineCardContent.SMALL_GOAL && _smallGoal.value == null
+        ) {
+            OnlineCardContent.PLAYTIME
+        } else {
+            savedOnlineCard
+        }
 
         // 代理模式的一次性标记：读到就**消费**掉（先置 skip 再清键，中间没有挂起点，
         // 不会被重入切开）。之后这次进程里开关一律显示关，但这一轮自动签到被跳过。
@@ -385,13 +417,17 @@ class UserSettings(
     }
 
     /**
-     * 「概览页隐藏除小程序外的签到」。默认关（[DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN]）。
+     * 「调整概览页显示的签到项目」。默认四块全显示（[OverviewSignInItem.DEFAULT]）。
      *
      * 纯展示层过滤：不拦请求、不改落盘缓存，二级页和自动领取都不受影响。
+     * 同时把旧开关键按「是否只剩小程序」派生写入，旧版本 / 云同步旧设备仍能读懂。
      */
-    suspend fun setHideOverviewExtraSignIn(enabled: Boolean) {
-        store.write(StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN, if (enabled) "1" else "0")
-        _hideOverviewExtraSignIn.value = enabled
+    suspend fun setOverviewSignInItems(items: Set<OverviewSignInItem>) {
+        val value = items.filterTo(LinkedHashSet()) { it in OverviewSignInItem.entries }
+        store.write(StoreKey.OVERVIEW_SIGNIN_ITEMS, OverviewSignInItem.encode(value))
+        val hidesExtras = value.none { it != OverviewSignInItem.MINI_PROGRAM }
+        store.write(StoreKey.OVERVIEW_HIDE_EXTRA_SIGNIN, if (hidesExtras) "1" else "0")
+        _overviewSignInItems.value = value
     }
 
     /**
@@ -423,6 +459,33 @@ class UserSettings(
     suspend fun setHideMechaMatches(enabled: Boolean) {
         store.write(StoreKey.HIDE_MECHA_IN_HISTORY, if (enabled) "1" else "0")
         _hideMechaMatches.value = enabled
+    }
+
+    /** 切换概览页在线时长卡的展示内容（在线时长 / 小目标）。 */
+    suspend fun setOverviewOnlineCard(content: OnlineCardContent) {
+        store.write(StoreKey.OVERVIEW_ONLINE_CARD, content.name)
+        _overviewOnlineCard.value = content
+    }
+
+    /**
+     * 保存小目标，并把卡片切到「小目标」。
+     *
+     * 两个键一起写：只改目标不切内容，用户点完保存还得再点一次菜单才看得到；
+     * 只切内容不存目标，重启就变出一张没有配置的小目标卡。
+     */
+    suspend fun saveSmallGoal(goal: SmallGoal) {
+        store.write(StoreKey.OVERVIEW_SMALL_GOAL, goal.encode())
+        store.write(StoreKey.OVERVIEW_ONLINE_CARD, OnlineCardContent.SMALL_GOAL.name)
+        _smallGoal.value = goal
+        _overviewOnlineCard.value = OnlineCardContent.SMALL_GOAL
+    }
+
+    /** 清空小目标并退回「在线时长」。 */
+    suspend fun clearSmallGoal() {
+        store.remove(StoreKey.OVERVIEW_SMALL_GOAL)
+        store.write(StoreKey.OVERVIEW_ONLINE_CARD, OnlineCardContent.PLAYTIME.name)
+        _smallGoal.value = null
+        _overviewOnlineCard.value = OnlineCardContent.PLAYTIME
     }
 
     /**
@@ -501,9 +564,6 @@ class UserSettings(
 
         /** 「概览页顶栏显示账号信息」默认开，理由见 [setTopBarAccount]。 */
         const val DEFAULT_TOP_BAR_ACCOUNT = true
-
-        /** 「概览页隐藏除小程序外的签到」默认**关**，理由见 [setHideOverviewExtraSignIn]。 */
-        const val DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN = false
 
         /** 综合分替换经济转化默认**开**，理由见 [setCompositeScore]。 */
         const val DEFAULT_COMPOSITE_SCORE = true

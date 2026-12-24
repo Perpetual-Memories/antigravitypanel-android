@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -27,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.data.export.MatchExportFormat
+import com.nzd.antigravitypanel.data.settings.OverviewSignInItem
 import com.nzd.antigravitypanel.data.settings.ScoreUnitTarget
 import com.nzd.antigravitypanel.data.settings.UserSettings
 import com.nzd.antigravitypanel.ui.component.MaterialGlyphs
@@ -35,6 +38,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
@@ -56,6 +60,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -86,10 +91,10 @@ data class SettingsUiState(
     /** 「概览页顶栏显示账号信息」（见 `UserSettings.setTopBarAccount`）。 */
     val topBarAccountEnabled: Boolean = UserSettings.DEFAULT_TOP_BAR_ACCOUNT,
     /**
-     * 「概览页隐藏除小程序外的签到」（见 `UserSettings.setHideOverviewExtraSignIn`）。
-     * 默认**关**：只在概览卡片里收起那三行，二级页照旧全显示。
+     * 「调整概览页显示的签到项目」（见 `UserSettings.setOverviewSignInItems`）。
+     * 多选集合，默认四块全显示；只影响概览卡片，每日签到二级页不受影响。
      */
-    val hideOverviewExtraSignIn: Boolean = UserSettings.DEFAULT_HIDE_OVERVIEW_EXTRA_SIGNIN,
+    val overviewSignInItems: Set<OverviewSignInItem> = OverviewSignInItem.DEFAULT,
     /** 「积分显示单位」：哪些页面折成万（见 `UserSettings.setScoreWanTargets`）。 */
     val scoreWanTargets: Set<ScoreUnitTarget> = ScoreUnitTarget.DEFAULT,
     /** 「用综合分替换经济转化」（见 `UserSettings.setCompositeScore`）。 */
@@ -134,8 +139,8 @@ fun SettingsScreen(
     onAutoRefreshChange: (Int) -> Unit,
     onRetentionMonthsChange: (Int) -> Unit,
     onTopBarAccountChange: (Boolean) -> Unit,
-    /** 「概览页隐藏除小程序外的签到」。只影响概览那张，二级页不受影响。 */
-    onHideOverviewExtraSignInChange: (Boolean) -> Unit,
+    /** 「调整概览页显示的签到项目」：切换**一个**项目（读当前值再翻，理由同积分单位）。 */
+    onOverviewSignInItemToggle: (OverviewSignInItem) -> Unit,
     /**
      * 「积分显示单位」：切换**一个**页面的单位。
      *
@@ -150,6 +155,11 @@ fun SettingsScreen(
     onClearLocalData: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
+    /** 云同步是否已开启且账号 / 应用密码等连接配置完整（副标题变绿的条件）。 */
+    cloudReady: Boolean,
+    /** 云同步入口的摘要文案（已开启 · 每 7 天 · 上次同步… / 未开启）。 */
+    cloudSummary: String,
+    onOpenCloudSync: () -> Unit,
     /** 数据组：导出整包（zip，含凭证 / 战绩 / 地图分布）。 */
     onExportData: () -> Unit,
     /** 数据组：导入整包（读本应用导出的 zip，也兼容早期的对局 JSON）。 */
@@ -161,6 +171,12 @@ fun SettingsScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // 浅色主题用深一点的绿保证小字可读，深色主题用系统亮绿
+    val cloudReadyGreen = if (MiuixTheme.colorScheme.background.luminance() < 0.5f) {
+        Color(0xFF30D158)
+    } else {
+        Color(0xFF248A3D)
+    }
     // 清空本地数据不可撤销，点一下就把几百场对局抹了 —— 必须再确认一次
     var confirmClear by remember { mutableStateOf(false) }
     // 导出的 zip 里是**明文的登录凭证**，先讲清楚再让用户选保存位置
@@ -181,6 +197,21 @@ fun SettingsScreen(
                     bottom = insets.calculateBottomPadding(),
                 ),
         ) {
+            // 云同步放在设置页最上方：常驻入口，摘要能一眼看到是否开启 / 上次同步时间
+            SectionTitle(text = "云同步(Beta)")
+            PreferenceCard {
+                ArrowPreference(
+                    title = "云同步(Beta)",
+                    summary = cloudSummary,
+                    summaryColor = BasicComponentDefaults.summaryColor(
+                        color = if (cloudReady) cloudReadyGreen else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    ),
+                    startAction = { PreferenceIcon(MiuixIcons.Symbol.UploadCloud.imageVector) },
+                    insideMargin = SettingsItemMargin,
+                    onClick = onOpenCloudSync,
+                )
+            }
+
             SectionTitle(text = "外观")
             PreferenceCard {
                 // 顶栏那颗账号胶囊（头像 + 昵称 + 分区）的开关**就摆在外观组里**。
@@ -193,16 +224,18 @@ fun SettingsScreen(
                     checked = state.topBarAccountEnabled,
                     onCheckedChange = onTopBarAccountChange,
                 )
-                // 概览那张签到卡把四块签到纵向排开，只关心小程序的人会觉得那三行是噪音。
-                // 开关**只影响概览**：二级页照旧全部显示，自动签到 / 领取也一个都不少。
-                // 副标题必须写清"只是不显示"，否则会被读成"关掉签到"。
-                SwitchPreference(
-                    title = "概览页隐藏除小程序外的签到",
-                    summary = "收起 QQ 周签到、悦享卡、超核组队三行；每日签到页照旧显示，后台签到不受影响",
+                // 概览那张签到卡把四块签到纵向排开，用户可以像积分单位那样逐项勾选显示哪些。
+                // 只影响概览卡片：未勾选的照样请求 / 自动领，二级页照旧全部显示；
+                // 副标题写清"不影响二级页"，避免被读成关掉签到或领取。
+                MultiSelectDropdownPreference(
+                    title = "调整概览页显示的签到项目",
+                    summary = "不影响每日签到二级页面显示",
+                    items = OverviewSignInItem.entries,
+                    labelOf = { it.label },
+                    selected = state.overviewSignInItems,
+                    onToggle = onOverviewSignInItemToggle,
                     startAction = { PreferenceIcon(MiuixIcons.Symbol.Tune.imageVector) },
                     insideMargin = SettingsItemMargin,
-                    checked = state.hideOverviewExtraSignIn,
-                    onCheckedChange = onHideOverviewExtraSignInChange,
                 )
                 // 主题单独进二级页（照 HyperIsland：外观 → 主题），
                 // 一级页只给入口，具体开关在里面
@@ -217,9 +250,10 @@ fun SettingsScreen(
                 // 一个总开关满足不了；**多选**靠 collapseOnSelection = false 实现 ——
                 // 默认行为是点一项就收起弹层，那样连点两项都得重新展开。
                 // 标题直接写明"以万为单位显示"，行下不再挂副标题：勾选状态全在弹层的勾上。
-                ScoreUnitDropdownPreference(
+                MultiSelectDropdownPreference(
                     title = "积分以万为单位显示",
                     items = ScoreUnitTarget.entries,
+                    labelOf = { it.label },
                     selected = state.scoreWanTargets,
                     onToggle = onScoreUnitToggle,
                     startAction = { PreferenceIcon(MaterialGlyphs.Scoreboard) },
@@ -536,11 +570,13 @@ private fun ClearLocalDataDialog(
  * 勾/取消由调用方按当前值算（多选可以连着点）。
  */
 @Composable
-private fun ScoreUnitDropdownPreference(
+private fun <T> MultiSelectDropdownPreference(
     title: String,
-    items: List<ScoreUnitTarget>,
-    selected: Set<ScoreUnitTarget>,
-    onToggle: (ScoreUnitTarget) -> Unit,
+    summary: String? = null,
+    items: List<T>,
+    labelOf: (T) -> String,
+    selected: Set<T>,
+    onToggle: (T) -> Unit,
     startAction: @Composable () -> Unit,
     insideMargin: PaddingValues,
 ) {
@@ -559,7 +595,7 @@ private fun ScoreUnitDropdownPreference(
         ) {
             items.forEach { target ->
                 GlassPopupItem(
-                    text = target.label,
+                    text = labelOf(target),
                     selected = target in selected,
                     onClick = { onToggle(target) },
                 )
@@ -570,6 +606,7 @@ private fun ScoreUnitDropdownPreference(
     BasicComponent(
         modifier = Modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() },
         title = title,
+        summary = summary,
         startAction = startAction,
         insideMargin = insideMargin,
         role = Role.DropdownList,

@@ -11,6 +11,9 @@ plugins {
 dependencies {
     implementation(projects.shared)
     implementation(libs.androidx.activity)
+    // 开屏动画：installSplashScreen() 把启动主题切回 postSplashScreenTheme，
+    // setKeepOnScreenCondition 卡住第一帧绘制直到动画播完（v31+ 底层是系统启动窗口）
+    implementation(libs.androidx.core.splashscreen)
 }
 
 android {
@@ -97,8 +100,14 @@ android {
         //            去掉蓝奏云提取码复制）。
         // 0.2.5.1（2026-12-18）：50（大都会×灵笼地图 / 掉落；超核 31899 新一期；顶栏渐进模糊
         //            对齐 Miuix 0.9.5 / Luna 1.5.2；弹层标题、错误提示样式与细节文案）。
-        versionCode = 50
-        versionName = "0.2.5.1"
+        //        51（2026-12-23）：云同步（坚果云 WebDAV：每设备快照合并 / 凭证可选 / 对局与详情 /
+        //            设置页云同步入口与二级页 / 输入框文字降部裁切修复 / 地图分布提示文案调整）。
+        // 0.2.6（2026-12-24）：52（概览页在线时长卡下拉切换「小目标」：角标目标 + 设置弹层，
+        //            复用地图分布页猎场官方统计口径；小目标弹层按钮尺寸与底部边距调整）。
+        //        53（扫码页左下角两颗按钮改圆角矩形并换成 Miuix glass 材质）。
+        //        54（回退扫码按钮材质回半透明黑底 + 淡白描边，保留圆角矩形）。
+        versionCode = 54
+        versionName = "0.2.6"
     }
     // 发布签名：凭据放 keystore.properties（和 *.jks 一样在 .gitignore 里）。
     // **文件不存在就退化成不签名**，而不是让构建直接失败——别人 clone 下来跑

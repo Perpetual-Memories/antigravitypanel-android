@@ -2,4 +2,25 @@
 <resources>
     <!-- 全透明系统栏交给 Compose 内的 enableEdgeToEdge 处理 -->
     <style name="Theme.AntigravityPanel" parent="android:Theme.Material.NoActionBar" />
+
+    <!--
+    冷启动开屏 · 浅色（深色版在 values-night/themes.xml，两份只有底色和系统栏图标颜色不同）。
+    图标是 AVD（drawable/ic_launcher_splash）：四条柱子从左到右依次长出（0–330 ms，每根 150 ms、
+    间隔 60 ms），随后六颗星芒分两批边旋转 90° 边淡入（300 / 340 ms 起），500 ms 定格（对齐 KernelSU）。
+    MainActivity 的 keepOnScreen 最短时长也是 500 ms，三处数字（这里 / AVD 总时长 /
+    MainActivity.SplashAnimationDurationMs）必须保持一致；Android 12+ 对启动图标动画的硬上限是 1000 ms。
+
+    v31+ 由系统启动窗口直接播放（库在 values-v31 里把下面几项映射到 android:windowSplashScreen*）；
+    系统把 AVD 当自适应前景：放大 1.5 倍、只露中心 72×72 再套桌面图标遮罩，
+    所以底图 ic_splash_logo 按 ic_launcher_foreground 的规格摆（字形宽 50/108 dp、居中）。
+    -->
+    <style name="Theme.AntigravityPanel.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@android:color/background_light</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_splash</item>
+        <item name="windowSplashScreenAnimationDuration">500</item>
+        <item name="postSplashScreenTheme">@style/Theme.AntigravityPanel</item>
+        <!-- 浅色开屏是白底，状态栏 / 导航栏图标用深色 -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

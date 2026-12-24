@@ -651,7 +651,7 @@ private fun ColumnScope.CollectionBlock(
             )
         }
         Text(
-            text = "点击查看地图收集品解锁情况",
+            text = "轻触查看地图收集品解锁情况",
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 5.dp)
@@ -704,16 +704,6 @@ private fun ColumnScope.DropFace(
                         color = MiuixTheme.colorScheme.primary,
                     )
                 }
-                val pulse = rememberPulseAlpha()
-                Text(
-                    text = "点击返回统计卡片",
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .graphicsLayer { alpha = pulse.value },
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary,
-                )
             }
             val owned = drops.count { it.owned }
             Row(

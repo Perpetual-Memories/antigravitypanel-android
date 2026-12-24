@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -45,7 +46,8 @@ func TestDataURIImageUsesDetectedMimeType(t *testing.T) {
 
 func TestPollQRCodeAllowsWechatLongPoll(t *testing.T) {
 	sess := &Session{
-		WXUUID: "test-uuid",
+		WXUUID:    "test-uuid",
+		CreatedAt: time.Now(),
 		HTTPClient: &http.Client{
 			Timeout: 8 * time.Second,
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -73,7 +75,8 @@ func TestPollQRCodeAllowsWechatLongPoll(t *testing.T) {
 
 func TestPollQRCodeTreatsLongPollDeadlineAsPending(t *testing.T) {
 	sess := &Session{
-		WXUUID: "test-uuid",
+		WXUUID:    "test-uuid",
+		CreatedAt: time.Now(),
 		HTTPClient: &http.Client{
 			Timeout: 8 * time.Second,
 			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -87,5 +90,75 @@ func TestPollQRCodeTreatsLongPollDeadlineAsPending(t *testing.T) {
 	}
 	if result.Status != "pending" {
 		t.Fatalf("status = %q, want pending", result.Status)
+	}
+}
+
+func TestPollQRCodeTreatsConnectionAbortAsPending(t *testing.T) {
+	sess := &Session{
+		WXUUID:    "test-uuid",
+		CreatedAt: time.Now(),
+		HTTPClient: &http.Client{
+			Timeout: 8 * time.Second,
+			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return nil, errors.New("read tcp 192.0.2.10:55378->221.181.99.29:443: read: software caused connection abort")
+			}),
+		},
+	}
+	result, err := (&Client{}).PollQRCode(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("connection abort surfaced as error: %v", err)
+	}
+	if result.Status != "pending" {
+		t.Fatalf("status = %q, want pending", result.Status)
+	}
+	if sess.Status != "pending" {
+		t.Fatalf("session status = %q, want pending", sess.Status)
+	}
+}
+
+func TestPollQRCodeExpiresAfterTwoMinutes(t *testing.T) {
+	called := false
+	sess := &Session{
+		WXUUID:    "test-uuid",
+		CreatedAt: time.Now().Add(-QRCodeValidity - time.Second),
+		HTTPClient: &http.Client{
+			Timeout: 8 * time.Second,
+			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				called = true
+				return nil, errors.New("must not poll expired QR")
+			}),
+		},
+	}
+	result, err := (&Client{}).PollQRCode(context.Background(), sess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "expired" || sess.Status != "expired" {
+		t.Fatalf("status = %q / %q, want expired", result.Status, sess.Status)
+	}
+	if called {
+		t.Fatal("expired QR still sent a long-poll request")
+	}
+}
+
+func TestPollQRCodeCanceledContextStillReturnsError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	sess := &Session{
+		WXUUID:    "test-uuid",
+		CreatedAt: time.Now(),
+		HTTPClient: &http.Client{
+			Timeout: 8 * time.Second,
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return nil, req.Context().Err()
+			}),
+		},
+	}
+	result, err := (&Client{}).PollQRCode(ctx, sess)
+	if err == nil {
+		t.Fatalf("canceled poll returned %+v, want error", result)
+	}
+	if result.Status == "pending" {
+		t.Fatal("canceled poll was downgraded to pending")
 	}
 }

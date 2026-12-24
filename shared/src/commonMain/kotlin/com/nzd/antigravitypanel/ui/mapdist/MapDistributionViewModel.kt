@@ -2,6 +2,7 @@ package com.nzd.antigravitypanel.ui.mapdist
 
 import com.nzd.antigravitypanel.data.credential.MiniProgramCredential
 import com.nzd.antigravitypanel.data.db.MatchDao
+import com.nzd.antigravitypanel.data.db.MatchEntity
 import com.nzd.antigravitypanel.data.remote.NzApi
 import com.nzd.antigravitypanel.data.remote.dto.GameConfigDto
 import com.nzd.antigravitypanel.data.remote.dto.GoldenDropDto
@@ -231,23 +232,19 @@ class MapDistributionViewModel(
     /** 当前模式的统计。**官方数据优先**，但它没覆盖到的图退到本地（见 [mergeMapStats]）。 */
     val entries: StateFlow<List<MapStatEntry>> =
         combine(allMatches, config, _mode, _officialStats, officialReady) { matches, cfg, mode, all, ready ->
-            val local = aggregateByMap(matches, cfg, mode = mode)
-            val stats = if (ready) all[mode] else null
-            if (stats == null) return@combine local
+            mergeEntriesFor(matches, cfg, mode, all, ready)
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-            // 官方口径的 total 是通关数，拿它当分母算通关率永远是 100%，
-            // 所以卡片底部那条进度要的是本地的 win / plays
-            val official = buildOfficialMapStats(
-                stats, cfg, mode, local.associate { it.mapId to it.winRate },
-            )
-            // 配置里这个模式一张图都没有时（`buildOfficialMapStats` 给不出条目），
-            // 才整份退本地 —— 那是"官方这条路的骨架没搭起来"，不是"官方说你 0 场"。
-            if (official.isEmpty()) return@combine local
-
-            // 逐图兜底：官方说话的图用官方的，官方没下发的图用本地的。
-            // 少了这一步，新赛季刚开、服务端还没把新图纳进统计的那几天，
-            // 这几张图会一直是 0，而同样的对局在本地库里查得到。
-            mergeMapStats(official, local, stats.mapTo(mutableSetOf()) { it.map_id })
+    /**
+     * **僵尸猎场**各图的统计，口径和地图分布页猎场 Tab 完全一致（官方优先、逐图本地兜底）。
+     *
+     * 概览页「小目标」卡用它读进度。不复用 [entries] 是因为后者跟着地图分布页当前
+     * 选中的模式走（用户切到塔防 Tab 后那份列表里就没有猎场图了）。
+     */
+    val huntEntries: StateFlow<List<MapStatEntry>> =
+        combine(allMatches, config, _officialStats) { matches, cfg, all ->
+            val ready = cfg.mapInfo.isNotEmpty() && all[GameMode.HUNT] != null
+            mergeEntriesFor(matches, cfg, GameMode.HUNT, all, ready)
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
@@ -616,4 +613,34 @@ class MapDistributionViewModel(
          */
         private const val NO_CREDENTIAL_DROPS_TEXT = "还没有设置 cookie，取不到掉落记录"
     }
+}
+
+/**
+ * 某模式下「各图统计」的合并：官方 `map.stats` 优先，配置/响应没覆盖到的图逐张退回本地。
+ *
+ * 从 [MapDistributionViewModel.entries] 里抽出来，是为了让概览页的
+ * [MapDistributionViewModel.huntEntries] 复用同一套口径，不在两处各写一份。
+ */
+private fun mergeEntriesFor(
+    matches: List<MatchEntity>,
+    cfg: GameConfigDto,
+    mode: GameMode,
+    all: Map<GameMode, List<MapStatsDto>>,
+    ready: Boolean,
+): List<MapStatEntry> {
+    val local = aggregateByMap(matches, cfg, mode = mode)
+    val stats = if (ready) all[mode] else null
+    if (stats == null) return local
+
+    // 官方口径的 total 是通关数，拿它当分母算通关率永远是 100%，
+    // 所以卡片底部那条进度要的是本地的 win / plays
+    val official = buildOfficialMapStats(
+        stats, cfg, mode, local.associate { it.mapId to it.winRate },
+    )
+    // 配置里这个模式一张图都没有时（`buildOfficialMapStats` 给不出条目），
+    // 才整份退本地 —— 那是"官方这条路的骨架没搭起来"，不是"官方说你 0 场"。
+    if (official.isEmpty()) return local
+
+    // 逐图兜底：官方说话的图用官方的，官方没下发的图用本地的。
+    return mergeMapStats(official, local, stats.mapTo(mutableSetOf()) { it.map_id })
 }

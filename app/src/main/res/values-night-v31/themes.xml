@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+    正式主题 · 深色：只负责把开屏退场后的系统栏图标切成浅色（enableEdgeToEdge 接管前的这一瞬），
+    和深色开屏（黑底 + 浅色图标）衔接。见 values-v31/themes.xml 的说明。
+    -->
+    <style name="Theme.AntigravityPanel" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

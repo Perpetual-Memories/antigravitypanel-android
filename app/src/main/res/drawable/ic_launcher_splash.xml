@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开屏动画（总长 500 ms，对齐 KernelSU）：0–330 ms 四条柱子从左到右依次长出（每根 150 ms、间隔 60 ms）；
+     300 / 340 ms 起两批星芒边旋转 90° 边淡入，500 ms 定格。总时长与 themes(-night).xml 的
+     windowSplashScreenAnimationDuration 及 MainActivity.SplashAnimationDurationMs 三处一致。 -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_splash_logo">
+    <target android:name="bar_1" android:animation="@animator/splash_bar_1" />
+    <target android:name="bar_2" android:animation="@animator/splash_bar_2" />
+    <target android:name="bar_3" android:animation="@animator/splash_bar_3" />
+    <target android:name="bar_4" android:animation="@animator/splash_bar_4" />
+    <target android:name="star_big" android:animation="@animator/splash_star_rotate_lead" />
+    <target android:name="star_big_path" android:animation="@animator/splash_star_fade_lead" />
+    <target android:name="star_right" android:animation="@animator/splash_star_rotate_lead" />
+    <target android:name="star_right_path" android:animation="@animator/splash_star_fade_lead" />
+    <target android:name="star_left" android:animation="@animator/splash_star_rotate_lead" />
+    <target android:name="star_left_path" android:animation="@animator/splash_star_fade_lead" />
+    <target android:name="star_top" android:animation="@animator/splash_star_rotate_trail" />
+    <target android:name="star_top_path" android:animation="@animator/splash_star_fade_trail" />
+    <target android:name="star_spark" android:animation="@animator/splash_star_rotate_trail" />
+    <target android:name="star_spark_path" android:animation="@animator/splash_star_fade_trail" />
+    <target android:name="star_center" android:animation="@animator/splash_star_rotate_trail" />
+    <target android:name="star_center_path" android:animation="@animator/splash_star_fade_trail" />
+</animated-vector>

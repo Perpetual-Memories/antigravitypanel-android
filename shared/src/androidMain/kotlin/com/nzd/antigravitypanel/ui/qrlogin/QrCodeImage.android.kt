@@ -84,7 +84,7 @@ actual fun YybQrImage(
     if (bitmap == null) return
     Image(
         bitmap = bitmap,
-        contentDescription = "应用宝微信登录二维码",
+        contentDescription = "微信扫码登录二维码",
         modifier = modifier,
         contentScale = ContentScale.Fit,
         filterQuality = FilterQuality.None,

@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nzd.antigravitypanel.data.qq.QqWeeklySignIn
+import com.nzd.antigravitypanel.data.settings.OverviewSignInItem
 import com.nzd.antigravitypanel.data.signin.SignInStatus
 import com.nzd.antigravitypanel.data.signin.WelfareTaskState
 import com.nzd.antigravitypanel.data.supercore.SupercoreStatus
@@ -77,12 +78,13 @@ fun SignInCard(
     supercoreError: String? = null,
     supercoreLoading: Boolean = false,
     /**
-     * 只留「小程序活动中心签到」一行（设置 → 外观 → 概览页隐藏除小程序外的签到）。
+     * 概览卡片里要显示哪几块签到（设置 → 外观 → 调整概览页显示的签到项目）。
+     * 默认四块全显示。
      *
-     * ⚠️ 纯展示过滤：那三块照样请求、照样自动领，只是不在概览占三行；
-     * 二级页「每日签到」不接这个参数，照旧全部显示。
+     * ⚠️ 纯展示过滤：未勾选的项目照样请求、照样自动领，只是不在概览占行；
+     * 二级页「每日签到」不接这个参数，照旧全部显示。全部取消时连标题带卡片一起不画。
      */
-    hideExtraSignIn: Boolean = false,
+    visibleSignInItems: Set<OverviewSignInItem> = OverviewSignInItem.DEFAULT,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -97,6 +99,21 @@ fun SignInCard(
         loading -> SignInRowState.Signing
         else -> SignInRowState.Pending
     }
+
+    val showMain = OverviewSignInItem.MINI_PROGRAM in visibleSignInItems
+    // 另外三块是另外三套凭证（QQ / 心悦 / 超核）：
+    // - 用户没勾选该项目 → 不显示；
+    // - **没加凭证就不占位置**：概览是"今天还要办什么"的清单，
+    //   没配过的东西在这儿天天挂着一个红叉，只会训练用户无视整张卡；
+    // - **超核当期打完 / 活动已结束也收起**（periodComplete / ended），
+    //   但凭证过期照常显示（`bound` 只看凭证在不在，不看拉取结果）。
+    val showQq = OverviewSignInItem.QQ_GIFT in visibleSignInItems && qqBound
+    val showXinyue = OverviewSignInItem.XINYUE in visibleSignInItems && xinyueBound
+    val showSupercore = OverviewSignInItem.SUPERCORE in visibleSignInItems && supercoreBound &&
+        !supercoreStatus.periodComplete && !supercoreStatus.ended
+    // 四块全被取消（或只勾了未绑定凭证的项目）→ 整个概览卡片连同标题都不画
+    if (!showMain && !showQq && !showXinyue && !showSupercore) return
+
     SmallTitle(text = "每日签到")
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -105,87 +122,73 @@ fun SignInCard(
         onClick = onClick,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // 这一行是**标题**不是状态：三块签到并排放，得先说清这块是哪一个。
-            // 签没签到由下面那行小字和右侧的勾来说——概览一行放不下两套信息。
-            //
-            // 字号字重和下面两块**完全一致**（15sp / Medium）：三块是并列关系，
-            // 第一块用大一号的字会显得它是"主标题"、另外两块是"子项"，看着像层级。
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            var hasVisibleRow = false
+            if (showMain) {
+                // 这一行是**标题**不是状态：三块签到并排放，得先说清这块是哪一个。
+                // 签没签到由下面那行小字和右侧的勾来说——概览一行放不下两套信息。
+                //
+                // 字号字重和下面两块**完全一致**（15sp / Medium）：三块是并列关系，
+                // 第一块用大一号的字会显得它是"主标题"、另外两块是"子项"，看着像层级。
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "小程序活动中心签到",
+                        modifier = Modifier.weight(1f),
+                        // 用普通前景色而不是强调色：三块签到的标题并列，
+                        // 只有第一块染绿会被读成"这块状态特别好"，而绿色本来是给"已签"用的。
+                        // 签没签到统一由右侧图标 + 下面那行小字说。
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    SignInStateIcon(state = signInPhase)
+                }
+
                 Text(
-                    text = "小程序活动中心签到",
-                    modifier = Modifier.weight(1f),
-                    // 用普通前景色而不是强调色：三块签到的标题并列，
-                    // 只有第一块染绿会被读成"这块状态特别好"，而绿色本来是给"已签"用的。
-                    // 签没签到统一由右侧图标 + 下面那行小字说。
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    text = signInSummaryText(status, available, signInError),
+                    modifier = Modifier.padding(top = 4.dp),
+                    fontSize = 13.sp,
+                    color = if (signInFailed) {
+                        MiuixTheme.colorScheme.error
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    },
                 )
-                SignInStateIcon(state = signInPhase)
+                hasVisibleRow = true
             }
 
-            Text(
-                text = signInSummaryText(status, available, signInError),
-                modifier = Modifier.padding(top = 4.dp),
-                fontSize = 13.sp,
-                color = if (signInFailed) {
-                    MiuixTheme.colorScheme.error
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-            )
-
-            // 下面三块是另外三套凭证（QQ / 心悦 / 超核）。设置里可以要求概览只留
-            // 小程序那一行 —— 收起的是**展示**，请求和自动领取一个都不少，
-            // 二级页也照旧全部显示。
-            //
-            // ⚠️ 另外两条自动收起的规则（2026-12-03 用户要求）：
-            // - **没加凭证就不占位置**：概览是"今天还要办什么"的清单，
-            //   没配过的东西在这儿天天挂着一个红叉，只会训练用户无视整张卡。
-            // - **超核的当期活动打完了也收起**（`periodComplete`：签到领满 + 任务领完 +
-            //   抽奖次数用光）：那一期已经没事可做，留在概览里就是个永远打勾的僵尸行。
-            // - **超核活动被服务端判了「已结束」也收起**（`ended`，ret=40004）：这时候
-            //   签到 flow 全都没了，留着只会是一行红叉 + 一句"活动已结束"。
-            //
-            // ⚠️ 但**凭证过期照常显示**：那不是"没这东西"，是"你配了、现在要重新抓一次"，
-            // 藏起来等于让人忘了去修。判据只看 `bound`（凭证在不在），不看拉取结果。
-            val showQq = qqBound
-            val showXinyue = xinyueBound
-            val showSupercore = supercoreBound && !supercoreStatus.periodComplete &&
-                !supercoreStatus.ended
-            if (!hideExtraSignIn && (showQq || showXinyue || showSupercore)) {
-                // 每一行前面都画一条分隔线 —— 第一行那条是把它和上面的小程序签到隔开。
-                // 写死三条会在收起某一行之后留下一条孤零零的横线，所以跟着可见行走。
-                if (showQq) {
-                    SignInRowDivider()
-                    QqSignInRow(
-                        status = qqStatus,
-                        available = qqAvailable,
-                        bound = qqBound,
-                        loading = qqLoading,
-                        error = qqError,
-                    )
-                }
-                if (showXinyue) {
-                    SignInRowDivider()
-                    XinyueSignInRow(
-                        status = xinyueStatus,
-                        available = xinyueAvailable,
-                        bound = xinyueBound,
-                        loading = xinyueLoading,
-                        error = xinyueError,
-                    )
-                }
-                if (showSupercore) {
-                    SignInRowDivider()
-                    SupercoreSignInRow(
-                        status = supercoreStatus,
-                        available = supercoreAvailable,
-                        bound = supercoreBound,
-                        loading = supercoreLoading,
-                        error = supercoreError,
-                    )
-                }
+            // 每一行前面都画一条分隔线 —— 第一行那条是把它和上面的小程序签到隔开。
+            // 上面主行被用户取消勾选时不画第一条，避免卡片顶部出现孤立横线。
+            if (showQq) {
+                if (hasVisibleRow) SignInRowDivider()
+                QqSignInRow(
+                    status = qqStatus,
+                    available = qqAvailable,
+                    bound = qqBound,
+                    loading = qqLoading,
+                    error = qqError,
+                )
+                hasVisibleRow = true
+            }
+            if (showXinyue) {
+                if (hasVisibleRow) SignInRowDivider()
+                XinyueSignInRow(
+                    status = xinyueStatus,
+                    available = xinyueAvailable,
+                    bound = xinyueBound,
+                    loading = xinyueLoading,
+                    error = xinyueError,
+                )
+                hasVisibleRow = true
+            }
+            if (showSupercore) {
+                if (hasVisibleRow) SignInRowDivider()
+                SupercoreSignInRow(
+                    status = supercoreStatus,
+                    available = supercoreAvailable,
+                    bound = supercoreBound,
+                    loading = supercoreLoading,
+                    error = supercoreError,
+                )
             }
         }
     }
